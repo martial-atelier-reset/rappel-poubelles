@@ -14,7 +14,11 @@ import android.net.Uri;
 import android.os.Build;
 
 import java.text.SimpleDateFormat;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.List;
 import java.util.GregorianCalendar;
 import java.util.Locale;
 
@@ -64,11 +68,30 @@ public final class Scheduler {
         return (c.get(Calendar.DAY_OF_WEEK) + 5) % 7;
     }
 
-    /** k = "y" (jaune) ou "b" (noire). La parité est celle de la semaine du jour de passage. */
+    /** Choix "Quelles semaines ?" : 0 toutes, 1 paires, 2 impaires, 3 une sur deux à partir d'une date. */
+    public static final int PAR_EVERY_2_FROM_DATE = 3;
+
+    static LocalDate toDate(Calendar c) {
+        return LocalDate.of(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH));
+    }
+
+    static long mondayEpoch(LocalDate d) {
+        return d.minusDays(d.getDayOfWeek().getValue() - 1).toEpochDay();
+    }
+
+    /** k = "y" (jaune) ou "b" (noire). */
     static boolean matches(SharedPreferences p, String k, Calendar day) {
         if (!p.getBoolean(k + "_on", false)) return false;
         if (p.getInt(k + "_day", 0) != dayIndex(day)) return false;
         int par = p.getInt(k + "_par", 0);
+        if (par == PAR_EVERY_2_FROM_DATE) {
+            // Une semaine sur deux, comptée à partir d'un vrai jour de passage :
+            // la semaine 53 ne pose plus de problème.
+            long ref = p.getLong(k + "_ref", -1);
+            if (ref < 0) return false;
+            long weeks = (mondayEpoch(toDate(day)) - mondayEpoch(LocalDate.ofEpochDay(ref))) / 7;
+            return Math.floorMod(weeks, 2) == 0;
+        }
         int w = day.get(Calendar.WEEK_OF_YEAR);
         return par == 0 || (par == 1 && w % 2 == 0) || (par == 2 && w % 2 == 1);
     }
@@ -77,7 +100,50 @@ public final class Scheduler {
         int m = 0;
         if (matches(p, "y", day)) m |= YELLOW;
         if (matches(p, "b", day)) m |= BLACK;
+        // Collectes décalées (jours fériés) : on retire la date normale, on ajoute la nouvelle.
+        long e = toDate(day).toEpochDay();
+        List<long[]> ex = loadEx(p);
+        for (long[] x : ex) if (x[1] == e) m &= ~(int) x[0];
+        for (long[] x : ex) {
+            if (x[2] != e) continue;
+            int bits = (int) x[0];
+            if ((bits & YELLOW) != 0 && p.getBoolean("y_on", false)) m |= YELLOW;
+            if ((bits & BLACK) != 0 && p.getBoolean("b_on", false)) m |= BLACK;
+        }
         return m;
+    }
+
+    // ------------------------------------------------ collectes décalées
+
+    /** Chaque entrée : {poubelles, date normale (epochDay), nouvelle date (epochDay, ou -1 si annulée)}. */
+    public static List<long[]> loadEx(SharedPreferences p) {
+        List<long[]> l = new ArrayList<>();
+        String s = p.getString("ex", "");
+        for (String it : s.split(";")) {
+            if (it.isEmpty()) continue;
+            String[] a = it.split(",");
+            if (a.length != 3) continue;
+            try {
+                l.add(new long[]{Long.parseLong(a[0]), Long.parseLong(a[1]), Long.parseLong(a[2])});
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        l.sort((x, y) -> Long.compare(x[1], y[1]));
+        return l;
+    }
+
+    public static void saveEx(SharedPreferences p, List<long[]> l) {
+        StringBuilder b = new StringBuilder();
+        for (long[] x : l) {
+            if (b.length() > 0) b.append(';');
+            b.append(x[0]).append(',').append(x[1]).append(',').append(x[2]);
+        }
+        p.edit().putString("ex", b.toString()).apply();
+    }
+
+    public static String fmtDay(long epochDay) {
+        return DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.FRANCE)
+                .format(LocalDate.ofEpochDay(epochDay));
     }
 
     /** Prochain rappel strictement après 'after' : {heure, poubelles}, ou null s'il n'y en a pas. */

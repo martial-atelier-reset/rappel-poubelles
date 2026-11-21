@@ -10,8 +10,8 @@ android {
         applicationId 'com.atelierreset.poubelles'
         minSdk 26
         targetSdk 34
-        versionCode 3
-        versionName '1.2'
+        versionCode 4
+        versionName '1.3'
     }
 
     // La clé n'est PAS dans le projet : GitLab la recrée à partir des variables secrètes

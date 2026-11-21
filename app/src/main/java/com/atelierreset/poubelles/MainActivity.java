@@ -2,6 +2,8 @@ package com.atelierreset.poubelles;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.DatePickerDialog;
 import android.app.NotificationManager;
 import android.app.TimePickerDialog;
 import android.content.Intent;
@@ -26,7 +28,11 @@ import android.widget.Spinner;
 import android.widget.Switch;
 import android.widget.TextView;
 
+import java.time.LocalDate;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /** Écran des réglages. Chaque modification est enregistrée et reprogrammée aussitôt. */
 public class MainActivity extends Activity {
@@ -37,9 +43,12 @@ public class MainActivity extends Activity {
     private TextView weekInfo, status;
     private Button timeBtn, stopBtn, soundBtn;
     private static final int REQ_SOUND = 7;
-    private LinearLayout permBox;
+    private LinearLayout permBox, exBox;
+    private final Map<String, Button> refBtns = new HashMap<>();
 
     interface OnPick { void picked(int position); }
+
+    interface OnDate { void picked(long epochDay); }
 
     @Override
     protected void onCreate(Bundle b) {
@@ -86,6 +95,17 @@ public class MainActivity extends Activity {
         stopBtn = new Button(this);
         stopBtn.setOnClickListener(v -> pickTime("s", 23));
         root.addView(stopBtn);
+
+        root.addView(header("📅  Collectes décalées (jours fériés)"));
+        root.addView(text(14, false,
+                "Note ici les jours de rattrapage indiqués sur ton calendrier de collecte."));
+        exBox = new LinearLayout(this);
+        exBox.setOrientation(LinearLayout.VERTICAL);
+        root.addView(exBox);
+        Button addEx = new Button(this);
+        addEx.setText("➕  Ajouter une collecte décalée");
+        addEx.setOnClickListener(v -> addEx());
+        root.addView(addEx);
 
         status = text(16, true);
         status.setPadding(0, dp(16), 0, dp(8));
@@ -166,15 +186,26 @@ public class MainActivity extends Activity {
         inner.addView(day);
 
         inner.addView(text(15, false, "Quelles semaines ?"));
-        Spinner par = spinner(new String[]{"Toutes les semaines", "Semaines PAIRES", "Semaines IMPAIRES"});
+        Spinner par = spinner(new String[]{"Toutes les semaines", "Semaines PAIRES",
+                "Semaines IMPAIRES", "Une semaine sur deux, à partir d'une date"});
         par.setSelection(p.getInt(k + "_par", 0));
+        Button refBtn = new Button(this);
+        refBtn.setOnClickListener(v -> pickDate("Un jour de passage du camion", epoch -> {
+            p.edit().putLong(k + "_ref", epoch).apply();
+            changed();
+        }));
+        refBtns.put(k, refBtn);
         par.setOnItemSelectedListener(listener(pos -> {
+            refBtn.setVisibility(pos == Scheduler.PAR_EVERY_2_FROM_DATE ? View.VISIBLE : View.GONE);
             if (pos != p.getInt(k + "_par", 0)) {
                 p.edit().putInt(k + "_par", pos).apply();
                 changed();
             }
         }));
         inner.addView(par);
+        refBtn.setVisibility(p.getInt(k + "_par", 0) == Scheduler.PAR_EVERY_2_FROM_DATE
+                ? View.VISIBLE : View.GONE);
+        inner.addView(refBtn);
         return box;
     }
 
@@ -190,6 +221,13 @@ public class MainActivity extends Activity {
         timeBtn.setText("Heure du rappel, la veille du passage : " + hm("r", 19));
         stopBtn.setText("Ne plus resonner après : " + hm("s", 23));
         soundBtn.setText("🎵  Sonnerie : " + soundName());
+        for (Map.Entry<String, Button> e : refBtns.entrySet()) {
+            long ref = p.getLong(e.getKey() + "_ref", -1);
+            e.getValue().setText(ref < 0
+                    ? "⚠️ Choisis un jour de passage connu"
+                    : "Un jour de passage connu : " + Scheduler.fmtDay(ref));
+        }
+        refreshEx();
 
         long t = p.getLong("next_time", 0);
         if (t > now) {
@@ -264,6 +302,73 @@ public class MainActivity extends Activity {
         if (m == 0) m = Scheduler.YELLOW | Scheduler.BLACK;
         Scheduler.ring(this, m);
         startActivity(new Intent(this, AlarmActivity.class).putExtra("mask", m));
+    }
+
+    // ------------------------------------------------------------ collectes décalées
+
+    private void refreshEx() {
+        exBox.removeAllViews();
+        List<long[]> ex = Scheduler.loadEx(p);
+        if (ex.isEmpty()) {
+            exBox.addView(text(14, false, "Aucune pour l'instant."));
+            return;
+        }
+        for (int i = 0; i < ex.size(); i++) {
+            long[] x = ex.get(i);
+            final int index = i;
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            String bin = x[0] == Scheduler.YELLOW ? "🟡 Jaune" : "🟣 Noire";
+            String to = x[2] < 0 ? "annulée" : Scheduler.fmtDay(x[2]);
+            TextView t = text(15, false, bin + " : " + Scheduler.fmtDay(x[1]) + "\n      → " + to);
+            row.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            Button del = new Button(this);
+            del.setText("✕");
+            del.setOnClickListener(v -> {
+                List<long[]> l = Scheduler.loadEx(p);
+                if (index < l.size()) l.remove(index);
+                Scheduler.saveEx(p, l);
+                changed();
+            });
+            row.addView(del, new LinearLayout.LayoutParams(dp(56), ViewGroup.LayoutParams.WRAP_CONTENT));
+            exBox.addView(row);
+        }
+    }
+
+    private void addEx() {
+        new AlertDialog.Builder(this)
+                .setTitle("Quelle poubelle ?")
+                .setItems(new String[]{"🟡 Poubelle JAUNE", "🟣 Poubelle NOIRE"}, (d, w) -> {
+                    int mask = w == 0 ? Scheduler.YELLOW : Scheduler.BLACK;
+                    pickDate("Date NORMALE de passage", orig -> new AlertDialog.Builder(this)
+                            .setTitle("Cette collecte est…")
+                            .setItems(new String[]{"Reportée à un autre jour", "Annulée"}, (d2, w2) -> {
+                                if (w2 == 1) {
+                                    saveNewEx(mask, orig, -1);
+                                } else {
+                                    pickDate("NOUVELLE date de passage", nw -> saveNewEx(mask, orig, nw));
+                                }
+                            })
+                            .show());
+                })
+                .show();
+    }
+
+    private void saveNewEx(int mask, long orig, long nw) {
+        List<long[]> l = Scheduler.loadEx(p);
+        l.add(new long[]{mask, orig, nw});
+        Scheduler.saveEx(p, l);
+        changed();
+    }
+
+    private void pickDate(String title, OnDate cb) {
+        LocalDate t = LocalDate.now();
+        DatePickerDialog dp = new DatePickerDialog(this,
+                (v, y, m, d) -> cb.picked(LocalDate.of(y, m + 1, d).toEpochDay()),
+                t.getYear(), t.getMonthValue() - 1, t.getDayOfMonth());
+        dp.setTitle(title);
+        dp.show();
     }
 
     private void pickSound() {
