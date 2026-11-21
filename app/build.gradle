@@ -1,0 +1,51 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.atelierreset.poubelles'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.atelierreset.poubelles'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+
+    // La clé n'est PAS dans le projet : GitLab la recrée à partir des variables secrètes
+    // RP_KEYSTORE_B64 et RP_STORE_PASSWORD (Settings -> CI/CD -> Variables).
+    def ks = file('rappel.keystore')
+    def ksPass = System.getenv('RP_STORE_PASSWORD')
+
+    signingConfigs {
+        rappel {
+            if (ks.exists() && ksPass) {
+                storeFile ks
+                storePassword ksPass
+                keyAlias 'rappel'
+                keyPassword ksPass
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (ks.exists() && ksPass) {
+                signingConfig signingConfigs.rappel
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
