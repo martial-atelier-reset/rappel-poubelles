@@ -219,11 +219,34 @@ public final class Scheduler {
 
     // ---------------------------------------------------------------- sonnerie
 
+    /** Le son d'un canal Android ne peut plus changer : chaque nouvelle sonnerie = nouveau canal. */
+    static String channelId(Context c) {
+        return prefs(c).getString("channel_id", CHANNEL);
+    }
+
+    /** Sonnerie choisie, ou null pour l'alarme par défaut du téléphone. */
+    public static Uri soundUri(Context c) {
+        String s = prefs(c).getString("sound_uri", null);
+        return s == null ? null : Uri.parse(s);
+    }
+
+    public static void setSound(Context c, Uri u) {
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        nm.deleteNotificationChannel(channelId(c));
+        prefs(c).edit()
+                .putString("sound_uri", u == null ? null : u.toString())
+                .putString("channel_id", "rappel_poubelles_" + System.currentTimeMillis())
+                .apply();
+        ensureChannel(c, nm);
+    }
+
     static void ensureChannel(Context c, NotificationManager nm) {
-        if (nm.getNotificationChannel(CHANNEL) != null) return;
-        NotificationChannel ch = new NotificationChannel(CHANNEL, "Rappels poubelles",
+        String id = channelId(c);
+        if (nm.getNotificationChannel(id) != null) return;
+        NotificationChannel ch = new NotificationChannel(id, "Rappels poubelles",
                 NotificationManager.IMPORTANCE_HIGH);
-        Uri u = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+        Uri u = soundUri(c);
+        if (u == null) u = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
         if (u == null) u = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
         ch.setSound(u, new AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_ALARM)
@@ -244,7 +267,7 @@ public final class Scheduler {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_USER_ACTION);
         PendingIntent fs = PendingIntent.getActivity(c, 2, i,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        Notification.Builder b = new Notification.Builder(c, CHANNEL)
+        Notification.Builder b = new Notification.Builder(c, channelId(c))
                 .setSmallIcon(R.drawable.ic_stat_bin)
                 .setContentTitle(title(mask))
                 .setContentText("Ouvre et glisse vers la droite quand c'est fait (bouton OFF = silence jusqu'à la relance)")

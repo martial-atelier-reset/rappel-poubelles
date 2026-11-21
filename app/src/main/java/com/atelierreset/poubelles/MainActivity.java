@@ -8,6 +8,8 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Typeface;
+import android.media.Ringtone;
+import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -33,7 +35,8 @@ public class MainActivity extends Activity {
 
     private SharedPreferences p;
     private TextView weekInfo, status;
-    private Button timeBtn, stopBtn;
+    private Button timeBtn, stopBtn, soundBtn;
+    private static final int REQ_SOUND = 7;
     private LinearLayout permBox;
 
     interface OnPick { void picked(int position); }
@@ -75,6 +78,10 @@ public class MainActivity extends Activity {
             }
         }));
         root.addView(interval);
+
+        soundBtn = new Button(this);
+        soundBtn.setOnClickListener(v -> pickSound());
+        root.addView(soundBtn);
 
         stopBtn = new Button(this);
         stopBtn.setOnClickListener(v -> pickTime("s", 23));
@@ -182,6 +189,7 @@ public class MainActivity extends Activity {
         weekInfo.setText("Cette semaine : semaine " + w + " (" + (w % 2 == 0 ? "PAIRE" : "IMPAIRE") + ")");
         timeBtn.setText("Heure du rappel, la veille du passage : " + hm("r", 19));
         stopBtn.setText("Ne plus resonner après : " + hm("s", 23));
+        soundBtn.setText("🎵  Sonnerie : " + soundName());
 
         long t = p.getLong("next_time", 0);
         if (t > now) {
@@ -256,6 +264,48 @@ public class MainActivity extends Activity {
         if (m == 0) m = Scheduler.YELLOW | Scheduler.BLACK;
         Scheduler.ring(this, m);
         startActivity(new Intent(this, AlarmActivity.class).putExtra("mask", m));
+    }
+
+    private void pickSound() {
+        Uri cur = Scheduler.soundUri(this);
+        if (cur == null) cur = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+        Intent i = new Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
+                .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALL)
+                .putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Sonnerie du rappel poubelles")
+                .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                .putExtra(RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI,
+                        RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM))
+                .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                .putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, cur);
+        try {
+            startActivityForResult(i, REQ_SOUND);
+        } catch (Exception e) {
+            android.widget.Toast.makeText(this, "Pas de sélecteur de sonnerie sur ce téléphone",
+                    android.widget.Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        if (code != REQ_SOUND || result != RESULT_OK || data == null) return;
+        Uri u = data.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI);
+        Uri def = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+        if (u != null && u.equals(def)) u = null;
+        Scheduler.setSound(this, u);
+        refresh();
+    }
+
+    private String soundName() {
+        Uri u = Scheduler.soundUri(this);
+        if (u == null) return "alarme du téléphone";
+        try {
+            Ringtone r = RingtoneManager.getRingtone(this, u);
+            if (r != null) return r.getTitle(this);
+        } catch (Exception ignored) {
+        }
+        return "personnalisée";
     }
 
     private void pickTime(String k, int defHour) {

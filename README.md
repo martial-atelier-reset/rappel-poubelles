@@ -7,6 +7,7 @@ Petite appli Android qui rappelle de sortir les poubelles, la veille du passage 
 - Il **resonne toutes les 15, 30, 45 min ou 1 h** tant qu'on n'a pas **glissé le bouton vers la droite**.
 - Le **bouton OFF** du téléphone coupe la sonnerie en cours, mais elle **revient à la prochaine relance**. Seul le glissement vers la droite arrête tout.
 - L'écran **clignote en jaune** pour la poubelle jaune, **en violet** pour la noire (et les deux en alternance si les deux passent le même jour).
+- **Choix de la sonnerie** parmi les alarmes, sonneries et notifications du téléphone.
 - Heure limite (« Ne plus resonner après », 23:00 par défaut) pour ne pas être réveillé la nuit.
 - Les rappels reviennent tout seuls après un redémarrage du téléphone.
 
