@@ -96,21 +96,74 @@ public final class Scheduler {
         return par == 0 || (par == 1 && w % 2 == 0) || (par == 2 && w % 2 == 1);
     }
 
-    static int binsFor(SharedPreferences p, Calendar day) {
+    /** Poubelles prévues ce jour-là d'après les seuls réglages de jour et de semaines. */
+    static int baseMask(SharedPreferences p, LocalDate d) {
+        Calendar c = cal();
+        c.clear();
+        c.set(d.getYear(), d.getMonthValue() - 1, d.getDayOfMonth(), 12, 0, 0);
         int m = 0;
-        if (matches(p, "y", day)) m |= YELLOW;
-        if (matches(p, "b", day)) m |= BLACK;
-        // Collectes décalées (jours fériés) : on retire la date normale, on ajoute la nouvelle.
-        long e = toDate(day).toEpochDay();
+        if (matches(p, "y", c)) m |= YELLOW;
+        if (matches(p, "b", c)) m |= BLACK;
+        return m;
+    }
+
+    static int binsFor(SharedPreferences p, Calendar day) {
+        return binsForDate(p, toDate(day));
+    }
+
+    public static int binsForDate(SharedPreferences p, LocalDate x) {
+        int m = 0;
+        boolean auto = p.getBoolean("hol_auto", false);
+        // Jours fériés : une collecte prévue le jour J, décalée de k jours, tombe le jour J + k.
+        for (int k = 0; k <= (auto ? 2 : 0); k++) {
+            LocalDate d = x.minusDays(k);
+            int shift = auto ? holidayShift(d) : 0;
+            if (shift == k) m |= baseMask(p, d);
+        }
+        // Collectes décalées notées à la main : on retire la date normale, on ajoute la nouvelle.
+        long e = x.toEpochDay();
         List<long[]> ex = loadEx(p);
-        for (long[] x : ex) if (x[1] == e) m &= ~(int) x[0];
-        for (long[] x : ex) {
-            if (x[2] != e) continue;
-            int bits = (int) x[0];
+        for (long[] q : ex) if (q[1] == e) m &= ~(int) q[0];
+        for (long[] q : ex) {
+            if (q[2] != e) continue;
+            int bits = (int) q[0];
             if ((bits & YELLOW) != 0 && p.getBoolean("y_on", false)) m |= YELLOW;
             if ((bits & BLACK) != 0 && p.getBoolean("b_on", false)) m |= BLACK;
         }
         return m;
+    }
+
+    // ------------------------------------------------ jours fériés (France)
+
+    /** Nombre de jours fériés (lundi à samedi) dans la semaine, avant ou le jour même. */
+    static int holidayShift(LocalDate d) {
+        int idx = d.getDayOfWeek().getValue() - 1; // 0 = lundi
+        if (idx > 5) return 0;
+        int n = 0;
+        for (int i = 0; i <= idx; i++) if (isHoliday(d.minusDays(idx - i))) n++;
+        return n;
+    }
+
+    public static boolean isHoliday(LocalDate d) {
+        int m = d.getMonthValue(), j = d.getDayOfMonth();
+        if ((m == 1 && j == 1) || (m == 5 && (j == 1 || j == 8)) || (m == 7 && j == 14)
+                || (m == 8 && j == 15) || (m == 11 && (j == 1 || j == 11)) || (m == 12 && j == 25)) {
+            return true;
+        }
+        LocalDate easter = easter(d.getYear());
+        return d.equals(easter.plusDays(1))      // lundi de Pâques
+                || d.equals(easter.plusDays(39)) // Ascension
+                || d.equals(easter.plusDays(50)); // lundi de Pentecôte
+    }
+
+    /** Dimanche de Pâques (algorithme de Butcher). */
+    static LocalDate easter(int y) {
+        int a = y % 19, b = y / 100, c = y % 100, d = b / 4, e = b % 4;
+        int f = (b + 8) / 25, g = (b - f + 1) / 3, h = (19 * a + b - d - g + 15) % 30;
+        int i = c / 4, k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7;
+        int m = (a + 11 * h + 22 * l) / 451;
+        int month = (h + l - 7 * m + 114) / 31, day = ((h + l - 7 * m + 114) % 31) + 1;
+        return LocalDate.of(y, month, day);
     }
 
     // ------------------------------------------------ collectes décalées

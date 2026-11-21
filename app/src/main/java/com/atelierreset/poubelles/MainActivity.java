@@ -28,7 +28,15 @@ import android.widget.Spinner;
 import android.widget.Switch;
 import android.widget.TextView;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -43,6 +51,13 @@ public class MainActivity extends Activity {
     private TextView weekInfo, status;
     private Button timeBtn, stopBtn, soundBtn;
     private static final int REQ_SOUND = 7;
+    private static final int REQ_PDF = 8;
+    private static final int REQ_IMPORT = 9;
+    private static final int REQ_EXPORT = 10;
+    private static final String[] PAR_JSON = {"toutes", "paires", "impaires", "1sur2"};
+    private static final String[] DAYS_JSON = {"lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"};
+    private TextView calInfo;
+    private Switch holSwitch;
     private LinearLayout permBox, exBox;
     private final Map<String, Button> refBtns = new HashMap<>();
 
@@ -65,6 +80,22 @@ public class MainActivity extends Activity {
         weekInfo = text(17, true);
         weekInfo.setPadding(0, 0, 0, dp(4));
         root.addView(weekInfo);
+
+        root.addView(header("📄  Calendrier de la mairie"));
+        calInfo = text(14, false);
+        root.addView(calInfo);
+        Button openCal = new Button(this);
+        openCal.setText("📄  Ouvrir mon calendrier de collecte");
+        openCal.setOnClickListener(v -> openCalendar());
+        root.addView(openCal);
+        Button pickCal = new Button(this);
+        pickCal.setText("Choisir / changer le PDF du calendrier");
+        pickCal.setOnClickListener(v -> pickCalendar());
+        root.addView(pickCal);
+        Button imp = new Button(this);
+        imp.setText("📥  Importer des réglages (fichier préparé par Claude)");
+        imp.setOnClickListener(v -> startImport());
+        root.addView(imp);
 
         root.addView(binSection("y", "🟡  Poubelle JAUNE (tri)",
                 Scheduler.COLOR_YELLOW, 0xFF000000, 0xFFFFF8D0));
@@ -99,6 +130,16 @@ public class MainActivity extends Activity {
         root.addView(header("📅  Collectes décalées (jours fériés)"));
         root.addView(text(14, false,
                 "Note ici les jours de rattrapage indiqués sur ton calendrier de collecte."));
+        holSwitch = new Switch(this);
+        holSwitch.setText("Jours fériés : décaler automatiquement les collectes de la semaine au lendemain");
+        holSwitch.setTextSize(15);
+        holSwitch.setChecked(p.getBoolean("hol_auto", false));
+        holSwitch.setOnCheckedChangeListener((v, c) -> {
+            p.edit().putBoolean("hol_auto", c).apply();
+            changed();
+        });
+        root.addView(holSwitch);
+        root.addView(text(13, false, "Autres décalages (si ton calendrier en indique) :"));
         exBox = new LinearLayout(this);
         exBox.setOrientation(LinearLayout.VERTICAL);
         root.addView(exBox);
@@ -115,6 +156,11 @@ public class MainActivity extends Activity {
         test.setText("🔔  Tester la sonnerie maintenant");
         test.setOnClickListener(v -> testRing());
         root.addView(test);
+
+        Button exp = new Button(this);
+        exp.setText("📤  Sauvegarder mes réglages dans un fichier");
+        exp.setOnClickListener(v -> startExport());
+        root.addView(exp);
 
         permBox = new LinearLayout(this);
         permBox.setOrientation(LinearLayout.VERTICAL);
@@ -228,6 +274,11 @@ public class MainActivity extends Activity {
                     : "Un jour de passage connu : " + Scheduler.fmtDay(ref));
         }
         refreshEx();
+        holSwitch.setChecked(p.getBoolean("hol_auto", false));
+        String adr = p.getString("adresse", "");
+        String pdf = p.getString("pdf_uri", null);
+        calInfo.setText((adr.isEmpty() ? "" : "Adresse : " + adr + "\n")
+                + (pdf == null ? "Aucun calendrier choisi pour l'instant." : "Calendrier enregistré ✅"));
 
         long t = p.getLong("next_time", 0);
         if (t > now) {
@@ -371,6 +422,177 @@ public class MainActivity extends Activity {
         dp.show();
     }
 
+    // ------------------------------------------------------------ calendrier PDF
+
+    private void pickCalendar() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/pdf");
+        startActivityForResult(i, REQ_PDF);
+    }
+
+    private void openCalendar() {
+        String s = p.getString("pdf_uri", null);
+        if (s == null) {
+            pickCalendar();
+            return;
+        }
+        Intent i = new Intent(Intent.ACTION_VIEW)
+                .setDataAndType(Uri.parse(s), "application/pdf")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivity(i);
+        } catch (Exception e) {
+            toast("Aucune appli pour lire les PDF, ou fichier introuvable : choisis-le à nouveau.");
+        }
+    }
+
+    // ------------------------------------------------------------ import / export
+
+    private void startImport() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*");
+        startActivityForResult(i, REQ_IMPORT);
+    }
+
+    private void startExport() {
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("text/plain")
+                .putExtra(Intent.EXTRA_TITLE, "reglages-rappel-poubelles.txt");
+        startActivityForResult(i, REQ_EXPORT);
+    }
+
+    private void importFrom(Uri u) {
+        try {
+            StringBuilder sb = new StringBuilder();
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(
+                    getContentResolver().openInputStream(u), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = r.readLine()) != null) sb.append(line).append('\n');
+            }
+            JSONObject j = new JSONObject(sb.toString());
+            if (!"rappel-poubelles".equals(j.optString("app"))) {
+                toast("Ce fichier n'est pas un fichier de réglages Rappel Poubelles.");
+                return;
+            }
+            SharedPreferences.Editor e = p.edit();
+            List<String> resume = new ArrayList<>();
+            String adr = j.optString("adresse", "");
+            e.putString("adresse", adr);
+            if (!adr.isEmpty()) resume.add("Adresse : " + adr);
+            resume.add(importBin(e, j.optJSONObject("jaune"), "y", "🟡 Jaune"));
+            resume.add(importBin(e, j.optJSONObject("noire"), "b", "🟣 Noire"));
+            boolean hol = j.optBoolean("feries_auto", false);
+            e.putBoolean("hol_auto", hol);
+            resume.add("Jours fériés automatiques : " + (hol ? "oui" : "non"));
+            if (j.has("rappel")) {
+                String[] hm = j.getString("rappel").split(":");
+                e.putInt("r_hour", Integer.parseInt(hm[0])).putInt("r_min", Integer.parseInt(hm[1]));
+            }
+            if (j.has("limite")) {
+                String[] hm = j.getString("limite").split(":");
+                e.putInt("s_hour", Integer.parseInt(hm[0])).putInt("s_min", Integer.parseInt(hm[1]));
+            }
+            if (j.has("relance_min")) e.putInt("interval", j.getInt("relance_min"));
+            e.apply();
+
+            List<long[]> ex = new ArrayList<>();
+            JSONArray arr = j.optJSONArray("decalages");
+            if (arr != null) {
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject d = arr.getJSONObject(i);
+                    int mask = "jaune".equals(d.getString("poubelle")) ? Scheduler.YELLOW : Scheduler.BLACK;
+                    long from = LocalDate.parse(d.getString("date")).toEpochDay();
+                    long to = d.isNull("nouvelle") ? -1 : LocalDate.parse(d.getString("nouvelle")).toEpochDay();
+                    ex.add(new long[]{mask, from, to});
+                }
+            }
+            Scheduler.saveEx(p, ex);
+            resume.add("Collectes décalées : " + ex.size());
+
+            // Rafraîchit tout l'écran avec les nouveaux réglages.
+            new AlertDialog.Builder(this)
+                    .setTitle("Réglages importés ✅")
+                    .setMessage(String.join("\n", resume))
+                    .setPositiveButton("OK", (d, w) -> recreate())
+                    .setCancelable(false)
+                    .show();
+            Scheduler.scheduleNext(this);
+        } catch (Exception ex) {
+            toast("Fichier illisible : " + ex.getMessage());
+        }
+    }
+
+    private String importBin(SharedPreferences.Editor e, JSONObject b, String k, String label) throws Exception {
+        if (b == null) return label + " : inchangée";
+        boolean on = b.optBoolean("actif", true);
+        int day = indexOf(DAYS_JSON, b.getString("jour").toLowerCase(Locale.FRANCE));
+        int par = indexOf(PAR_JSON, b.optString("semaines", "toutes"));
+        if (day < 0 || par < 0) throw new Exception("jour ou semaines inconnus pour " + label);
+        e.putBoolean(k + "_on", on).putInt(k + "_day", day).putInt(k + "_par", par);
+        String txt = label + " : " + Scheduler.DAYS[day].toLowerCase(Locale.FRANCE);
+        if (par == Scheduler.PAR_EVERY_2_FROM_DATE) {
+            long ref = LocalDate.parse(b.getString("reference")).toEpochDay();
+            e.putLong(k + "_ref", ref);
+            txt += ", une semaine sur deux (dont le " + Scheduler.fmtDay(ref) + ")";
+        } else {
+            txt += ", " + new String[]{"toutes les semaines", "semaines paires", "semaines impaires"}[par];
+        }
+        return txt + (on ? "" : " (désactivée)");
+    }
+
+    private void exportTo(Uri u) {
+        try {
+            JSONObject j = new JSONObject();
+            j.put("app", "rappel-poubelles");
+            j.put("version", 1);
+            j.put("adresse", p.getString("adresse", ""));
+            j.put("jaune", exportBin("y"));
+            j.put("noire", exportBin("b"));
+            j.put("feries_auto", p.getBoolean("hol_auto", false));
+            j.put("rappel", hm("r", 19));
+            j.put("limite", hm("s", 23));
+            j.put("relance_min", p.getInt("interval", 30));
+            JSONArray arr = new JSONArray();
+            for (long[] x : Scheduler.loadEx(p)) {
+                JSONObject d = new JSONObject();
+                d.put("poubelle", x[0] == Scheduler.YELLOW ? "jaune" : "noire");
+                d.put("date", LocalDate.ofEpochDay(x[1]).toString());
+                d.put("nouvelle", x[2] < 0 ? JSONObject.NULL : LocalDate.ofEpochDay(x[2]).toString());
+                arr.put(d);
+            }
+            j.put("decalages", arr);
+            try (OutputStream os = getContentResolver().openOutputStream(u)) {
+                os.write(j.toString(2).getBytes(StandardCharsets.UTF_8));
+            }
+            toast("Réglages sauvegardés ✅");
+        } catch (Exception ex) {
+            toast("Sauvegarde impossible : " + ex.getMessage());
+        }
+    }
+
+    private JSONObject exportBin(String k) throws Exception {
+        JSONObject b = new JSONObject();
+        b.put("actif", p.getBoolean(k + "_on", false));
+        b.put("jour", DAYS_JSON[p.getInt(k + "_day", 0)]);
+        int par = p.getInt(k + "_par", 0);
+        b.put("semaines", PAR_JSON[par]);
+        long ref = p.getLong(k + "_ref", -1);
+        if (ref >= 0) b.put("reference", LocalDate.ofEpochDay(ref).toString());
+        return b;
+    }
+
+    private static int indexOf(String[] a, String v) {
+        for (int i = 0; i < a.length; i++) if (a[i].equals(v)) return i;
+        return -1;
+    }
+
+    private void toast(String s) {
+        android.widget.Toast.makeText(this, s, android.widget.Toast.LENGTH_LONG).show();
+    }
+
     private void pickSound() {
         Uri cur = Scheduler.soundUri(this);
         if (cur == null) cur = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
@@ -394,7 +616,26 @@ public class MainActivity extends Activity {
     @SuppressWarnings("deprecation")
     protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
-        if (code != REQ_SOUND || result != RESULT_OK || data == null) return;
+        if (result != RESULT_OK || data == null) return;
+        if (code == REQ_PDF && data.getData() != null) {
+            Uri u = data.getData();
+            try {
+                getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (Exception ignored) {
+            }
+            p.edit().putString("pdf_uri", u.toString()).apply();
+            refresh();
+            return;
+        }
+        if (code == REQ_IMPORT && data.getData() != null) {
+            importFrom(data.getData());
+            return;
+        }
+        if (code == REQ_EXPORT && data.getData() != null) {
+            exportTo(data.getData());
+            return;
+        }
+        if (code != REQ_SOUND) return;
         Uri u = data.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI);
         Uri def = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
         if (u != null && u.equals(def)) u = null;
