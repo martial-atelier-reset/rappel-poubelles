@@ -124,6 +124,11 @@ public class MainActivity extends Activity {
         pickCal.setText("Choisir / changer le PDF du calendrier");
         pickCal.setOnClickListener(v -> pickCalendar());
         root.addView(pickCal);
+        Button lib = new Button(this);
+        lib.setText("📚  Réglages par commune (partager ou appliquer)");
+        lib.setOnClickListener(v -> showLibrary());
+        root.addView(lib);
+
         Button shareCfg = new Button(this);
         shareCfg.setText("🔳  Partager mes réglages de collecte (QR code)");
         shareCfg.setOnClickListener(v -> showSettingsQr());
@@ -235,6 +240,7 @@ public class MainActivity extends Activity {
         Scheduler.ensureScheduled(this);
         refresh();
         checkUpdate(false);
+        Presets.refresh(this, null);
     }
 
     @Override
@@ -559,7 +565,16 @@ public class MainActivity extends Activity {
 
     private void showSettingsQr() {
         try {
-            byte[] json = settingsJson(false).toString().getBytes(StandardCharsets.UTF_8);
+            showQrFor(settingsJson(false), "Mes réglages de collecte");
+        } catch (Exception e) {
+            toast("Impossible de créer le QR code : " + e.getMessage());
+        }
+    }
+
+    /** Affiche le QR code d'un réglage, sans rien changer sur ce téléphone. */
+    private void showQrFor(JSONObject settings, String title) {
+        try {
+            byte[] json = settings.toString().getBytes(StandardCharsets.UTF_8);
             String link = QR_PREFIX + Base64.encodeToString(json,
                     Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
             LinearLayout box = new LinearLayout(this);
@@ -570,12 +585,12 @@ public class MainActivity extends Activity {
             Bitmap qr = qrCode(link, dp(280));
             if (qr != null) img.setImageBitmap(qr);
             box.addView(img, new LinearLayout.LayoutParams(dp(280), dp(280)));
-            String adr = p.getString("adresse", "");
+            String adr = settings.optString("adresse", "");
             box.addView(text(14, false, (adr.isEmpty() ? "" : "Réglages pour : " + adr + "\n")
                     + "Sur l'autre téléphone : Rappel Poubelles → « 📷 Scanner un QR code de réglages ».\n"
                     + "L'heure du rappel et la sonnerie ne sont pas partagées."));
             new AlertDialog.Builder(this)
-                    .setTitle("Mes réglages de collecte")
+                    .setTitle(title)
                     .setView(box)
                     .setPositiveButton("Fermer", null)
                     .show();
@@ -680,12 +695,128 @@ public class MainActivity extends Activity {
                     .setMessage((adr.isEmpty() ? "" : "Adresse : " + adr + "\n\n")
                             + "Les jours et semaines de tes poubelles seront remplacés. "
                             + "Ton heure de rappel et ta sonnerie ne changent pas.")
-                    .setPositiveButton("Importer", (x, y) -> applySettings(j))
+                    .setPositiveButton("Appliquer ici", (x, y) -> applySettings(j))
+                    .setNeutralButton("Garder dans ma liste", (x, y) -> keepInList(j))
                     .setNegativeButton("Annuler", null)
                     .show();
         } catch (Exception e) {
             toast("QR code de réglages illisible.");
         }
+    }
+
+    // ------------------------------------------------------------ bibliothèque de réglages
+
+    private void showLibrary() {
+        List<Presets.Item> items = Presets.all(this);
+        String[] labels = new String[items.size() + 1];
+        labels[0] = "➕  Ranger mes réglages actuels dans la liste…";
+        for (int i = 0; i < items.size(); i++) {
+            labels[i + 1] = (items.get(i).mine ? "⭐ " : "📍 ") + items.get(i).name();
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Réglages par commune")
+                .setItems(labels, (d, w) -> {
+                    if (w == 0) {
+                        saveCurrentToList();
+                    } else {
+                        showPreset(items.get(w - 1));
+                    }
+                })
+                .setNegativeButton("Fermer", null)
+                .show();
+    }
+
+    private void showPreset(Presets.Item it) {
+        String adr = it.json.optString("adresse", "");
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle(it.name())
+                .setMessage((adr.isEmpty() ? "" : adr + "\n\n") + describeSettings(it.json)
+                        + (it.mine ? "\n\n⭐ Rangé par toi" : "\n\n📍 Préparé et vérifié avec Claude"))
+                .setPositiveButton("🔳 QR code", (d, w) -> showQrFor(it.json, it.name()))
+                .setNeutralButton("Appliquer ici", (d, w) -> new AlertDialog.Builder(this)
+                        .setTitle("Appliquer sur CE téléphone ?")
+                        .setMessage("Les jours de collecte de ce téléphone seront remplacés par « "
+                                + it.name() + " ». Ton heure de rappel et ta sonnerie ne changent pas.")
+                        .setPositiveButton("Appliquer", (x, y) -> applySettings(it.json))
+                        .setNegativeButton("Annuler", null)
+                        .show());
+        if (it.mine) {
+            b.setNegativeButton("Supprimer", (d, w) -> {
+                Presets.removeMine(this, it.name());
+                toast("Réglage retiré de ta liste.");
+            });
+        } else {
+            b.setNegativeButton("Fermer", null);
+        }
+        b.show();
+    }
+
+    private String describeSettings(JSONObject j) {
+        StringBuilder sb = new StringBuilder();
+        String[][] bins = {{"jaune", "🟡 Jaune"}, {"noire", "🟣 Noire"}};
+        for (String[] bin : bins) {
+            JSONObject o = j.optJSONObject(bin[0]);
+            if (o == null || !o.optBoolean("actif", true)) continue;
+            String sem = o.optString("semaines", "toutes");
+            sb.append(bin[1]).append(" : le ").append(o.optString("jour", "?")).append(", ")
+                    .append("1sur2".equals(sem) ? "une semaine sur deux"
+                            : "paires".equals(sem) ? "semaines paires"
+                            : "impaires".equals(sem) ? "semaines impaires" : "toutes les semaines")
+                    .append('\n');
+        }
+        sb.append("Jours fériés automatiques : ").append(j.optBoolean("feries_auto", false) ? "oui" : "non");
+        return sb.toString();
+    }
+
+    private void saveCurrentToList() {
+        android.widget.EditText name = new android.widget.EditText(this);
+        name.setHint("Nom (ex. : Mazé, chez moi)");
+        name.setText(p.getString("adresse", ""));
+        new AlertDialog.Builder(this)
+                .setTitle("Ranger mes réglages actuels")
+                .setView(name)
+                .setPositiveButton("Ranger", (d, w) -> {
+                    try {
+                        JSONObject j = settingsJson(false);
+                        String n = name.getText().toString().trim();
+                        j.put("nom", n.isEmpty() ? "Mes réglages" : n);
+                        Presets.addMine(this, j);
+                        toast("Rangé dans ta liste ⭐");
+                    } catch (Exception e) {
+                        toast("Impossible : " + e.getMessage());
+                    }
+                })
+                .setNegativeButton("Annuler", null)
+                .show();
+    }
+
+    private void keepInList(JSONObject j) {
+        try {
+            if (j.optString("nom", "").isEmpty()) {
+                String adr = j.optString("adresse", "");
+                j.put("nom", adr.isEmpty() ? "Réglage reçu" : adr);
+            }
+            Presets.addMine(this, j);
+            toast("Rangé dans ta liste ⭐ (rien n'a changé sur ce téléphone)");
+        } catch (Exception e) {
+            toast("Impossible : " + e.getMessage());
+        }
+    }
+
+    /** Fichier de réglages : l'appliquer ou seulement le ranger dans la liste. */
+    private void chooseImport(JSONObject j) {
+        if (!"rappel-poubelles".equals(j.optString("app"))) {
+            toast("Ce fichier n'est pas un fichier de réglages Rappel Poubelles.");
+            return;
+        }
+        String adr = j.optString("adresse", "");
+        new AlertDialog.Builder(this)
+                .setTitle("Réglages : " + new Presets.Item(j, true).name())
+                .setMessage((adr.isEmpty() ? "" : adr + "\n\n") + describeSettings(j))
+                .setPositiveButton("Appliquer ici", (d, w) -> applySettings(j))
+                .setNeutralButton("Garder dans ma liste", (d, w) -> keepInList(j))
+                .setNegativeButton("Annuler", null)
+                .show();
     }
 
     // ------------------------------------------------------------ assistant de réglage
@@ -802,7 +933,7 @@ public class MainActivity extends Activity {
                 String line;
                 while ((line = r.readLine()) != null) sb.append(line).append('\n');
             }
-            applySettings(new JSONObject(sb.toString()));
+            chooseImport(new JSONObject(sb.toString()));
         } catch (Exception ex) {
             toast("Fichier illisible : " + ex.getMessage());
         }

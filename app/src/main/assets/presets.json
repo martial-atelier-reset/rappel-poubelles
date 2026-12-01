@@ -1,0 +1,104 @@
+{
+  "presets": [
+    {
+      "nom": "Mazé-Milon (Mazé) – lundi / mercredi",
+      "adresse": "Mazé (tournée de la Ruelle de Montevroult) – Baugeois-Vallée",
+      "noire": {
+        "actif": true,
+        "jour": "lundi",
+        "semaines": "1sur2",
+        "reference": "2026-12-28"
+      },
+      "jaune": {
+        "actif": true,
+        "jour": "mercredi",
+        "semaines": "1sur2",
+        "reference": "2026-12-30"
+      },
+      "feries_auto": true,
+      "decalages": [],
+      "app": "rappel-poubelles",
+      "version": 1
+    },
+    {
+      "nom": "Longué (hors Jumelles) et zone A du mardi",
+      "adresse": "Mardi zone A : Longué (hors Jumelles), Concourson-sur-Layon, Parnay, Souzay-Champigny, St-Georges-sur-Layon, Turquant",
+      "noire": {
+        "actif": true,
+        "jour": "mardi",
+        "semaines": "1sur2",
+        "reference": "2026-01-06"
+      },
+      "jaune": {
+        "actif": true,
+        "jour": "mardi",
+        "semaines": "1sur2",
+        "reference": "2026-01-13"
+      },
+      "feries_auto": true,
+      "decalages": [],
+      "app": "rappel-poubelles",
+      "version": 1
+    },
+    {
+      "nom": "Jumelles et zone B du jeudi",
+      "adresse": "Jeudi zone B : Jumelles, Brossay, Courléon, Grézillé, La Lande-Chasles, Louerre, Noyant-la-Plaine, Le Puy-Notre-Dame, Vaudelnay, Vernantes, Vernoil-le-Fourrier",
+      "noire": {
+        "actif": true,
+        "jour": "jeudi",
+        "semaines": "1sur2",
+        "reference": "2026-01-15"
+      },
+      "jaune": {
+        "actif": true,
+        "jour": "jeudi",
+        "semaines": "1sur2",
+        "reference": "2026-01-08"
+      },
+      "feries_auto": true,
+      "decalages": [],
+      "app": "rappel-poubelles",
+      "version": 1
+    },
+    {
+      "nom": "Zone B du mardi (Fontevraud, Montsoreau…)",
+      "adresse": "Mardi zone B : Ambillou-Château, Brigné, Fontevraud-l'Abbaye, Montsoreau, Varrains",
+      "noire": {
+        "actif": true,
+        "jour": "mardi",
+        "semaines": "1sur2",
+        "reference": "2026-01-13"
+      },
+      "jaune": {
+        "actif": true,
+        "jour": "mardi",
+        "semaines": "1sur2",
+        "reference": "2026-01-06"
+      },
+      "feries_auto": true,
+      "decalages": [],
+      "app": "rappel-poubelles",
+      "version": 1
+    },
+    {
+      "nom": "Zone A du jeudi (Distré, Les Ulmes…)",
+      "adresse": "Jeudi zone A : Dénezé-sous-Doué, Distré, Forges, Meigné, Rou-Marson, St-Georges-des-Sept-Voies, Le Thoureil, Les Ulmes, Verrie",
+      "noire": {
+        "actif": true,
+        "jour": "jeudi",
+        "semaines": "1sur2",
+        "reference": "2026-01-08"
+      },
+      "jaune": {
+        "actif": true,
+        "jour": "jeudi",
+        "semaines": "1sur2",
+        "reference": "2026-01-15"
+      },
+      "feries_auto": true,
+      "decalages": [],
+      "app": "rappel-poubelles",
+      "version": 1
+    }
+  ]
+}
