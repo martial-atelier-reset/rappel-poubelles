@@ -391,8 +391,64 @@ public class MainActivity extends Activity {
                     new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkgUri()));
         }
         if (!header) {
-            permBox.addView(text(14, false, "\n✅ Toutes les autorisations sont en place."));
+            permBox.addView(text(14, false, "\n✅ Toutes les autorisations d'Android sont en place."));
         }
+        addBrandSettings();
+    }
+
+    /** Réglages cachés propres à certaines marques (Honor, Huawei, Xiaomi). */
+    private void addBrandSettings() {
+        String brand = (Build.MANUFACTURER + " " + Build.BRAND).toLowerCase(Locale.ROOT);
+        if (brand.contains("honor") || brand.contains("huawei")) {
+            permBox.addView(header("📱  Réglage spécial " + (brand.contains("honor") ? "Honor" : "Huawei")));
+            permBox.addView(text(15, false,
+                    "Ton téléphone a un réglage en plus pour laisser l'appli ouvrir l'écran clignotant :\n"
+                            + "1. Touche le bouton ci-dessous (page « Lancement d'applications »).\n"
+                            + "2. Sur « Rappel Poubelles », désactive la gestion automatique.\n"
+                            + "3. Active les trois interrupteurs : Lancement auto, Lancement secondaire, "
+                            + "Exécution en arrière-plan, puis OK."));
+            Button b = new Button(this);
+            b.setText("Ouvrir « Lancement d'applications »");
+            b.setOnClickListener(v -> openFirst(
+                    component("com.hihonor.systemmanager",
+                            "com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
+                    component("com.huawei.systemmanager",
+                            "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
+                    component("com.huawei.systemmanager",
+                            "com.huawei.systemmanager.optimize.process.ProtectActivity")));
+            permBox.addView(b);
+            permBox.addView(text(13, false, "Si le bouton ouvre une autre page : Paramètres → Batterie → "
+                    + "Lancement d'applications → Rappel Poubelles."));
+        } else if (brand.contains("xiaomi") || brand.contains("redmi") || brand.contains("poco")) {
+            permBox.addView(header("📱  Réglage spécial Xiaomi"));
+            permBox.addView(text(15, false, "Active « Démarrage automatique » et, dans « Autres autorisations », "
+                    + "« Afficher les fenêtres pop-up lors de l'exécution en arrière-plan »."));
+            Button b = new Button(this);
+            b.setText("Ouvrir les autorisations Xiaomi");
+            b.setOnClickListener(v -> openFirst(
+                    new Intent("miui.intent.action.APP_PERM_EDITOR")
+                            .putExtra("extra_pkgname", getPackageName()),
+                    component("com.miui.securitycenter",
+                            "com.miui.permcenter.autostart.AutoStartManagementActivity")));
+            permBox.addView(b);
+        }
+    }
+
+    private static Intent component(String pkg, String cls) {
+        return new Intent().setComponent(new android.content.ComponentName(pkg, cls));
+    }
+
+    /** Ouvre la première page qui existe sur ce téléphone, sinon la fiche de l'appli. */
+    private void openFirst(Intent... intents) {
+        for (Intent i : intents) {
+            try {
+                startActivity(i);
+                return;
+            } catch (Exception ignored) {
+            }
+        }
+        startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri()));
+        toast("Page introuvable : je t'ouvre la fiche de l'appli dans les paramètres.");
     }
 
     private boolean addPermHeader(boolean already) {
