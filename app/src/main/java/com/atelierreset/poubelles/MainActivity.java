@@ -28,7 +28,17 @@ import android.widget.Spinner;
 import android.widget.Switch;
 import android.widget.TextView;
 
+import android.content.ContentValues;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.provider.MediaStore;
+import android.util.Base64;
+
+import com.google.zxing.BinaryBitmap;
+import com.google.zxing.DecodeHintType;
+import com.google.zxing.MultiFormatReader;
+import com.google.zxing.RGBLuminanceSource;
+import com.google.zxing.common.HybridBinarizer;
 import android.widget.ImageView;
 
 import com.google.zxing.BarcodeFormat;
@@ -62,6 +72,10 @@ public class MainActivity extends Activity {
     private static final int REQ_PDF = 8;
     private static final int REQ_IMPORT = 9;
     private static final int REQ_EXPORT = 10;
+    private static final int REQ_SCAN_PHOTO = 11;
+    private static final int REQ_SCAN_IMAGE = 12;
+    private static final String QR_PREFIX = "rappelpoubelles://import?d=";
+    private Uri scanPhotoUri;
     private static final String[] PAR_JSON = {"toutes", "paires", "impaires", "1sur2"};
     private static final String[] DAYS_JSON = {"lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"};
     private TextView calInfo;
@@ -110,6 +124,15 @@ public class MainActivity extends Activity {
         pickCal.setText("Choisir / changer le PDF du calendrier");
         pickCal.setOnClickListener(v -> pickCalendar());
         root.addView(pickCal);
+        Button shareCfg = new Button(this);
+        shareCfg.setText("🔳  Partager mes réglages de collecte (QR code)");
+        shareCfg.setOnClickListener(v -> showSettingsQr());
+        root.addView(shareCfg);
+        Button scan = new Button(this);
+        scan.setText("📷  Scanner un QR code de réglages");
+        scan.setOnClickListener(v -> startScan());
+        root.addView(scan);
+
         Button imp = new Button(this);
         imp.setText("📥  Importer des réglages (fichier préparé par Claude)");
         imp.setOnClickListener(v -> startImport());
@@ -196,6 +219,8 @@ public class MainActivity extends Activity {
         root.addView(permBox);
 
         setContentView(sv);
+
+        handleLink(getIntent());
 
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
@@ -517,6 +542,152 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ------------------------------------------------------------ réglages par QR code
+
+    @Override
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        handleLink(i);
+    }
+
+    private void handleLink(Intent i) {
+        if (i == null || i.getData() == null) return;
+        String s = i.getData().toString();
+        i.setData(null);
+        if (s.startsWith(QR_PREFIX)) confirmQrSettings(s);
+    }
+
+    private void showSettingsQr() {
+        try {
+            byte[] json = settingsJson(false).toString().getBytes(StandardCharsets.UTF_8);
+            String link = QR_PREFIX + Base64.encodeToString(json,
+                    Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setPadding(dp(16), dp(8), dp(16), 0);
+            box.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+            ImageView img = new ImageView(this);
+            Bitmap qr = qrCode(link, dp(280));
+            if (qr != null) img.setImageBitmap(qr);
+            box.addView(img, new LinearLayout.LayoutParams(dp(280), dp(280)));
+            String adr = p.getString("adresse", "");
+            box.addView(text(14, false, (adr.isEmpty() ? "" : "Réglages pour : " + adr + "\n")
+                    + "Sur l'autre téléphone : Rappel Poubelles → « 📷 Scanner un QR code de réglages ».\n"
+                    + "L'heure du rappel et la sonnerie ne sont pas partagées."));
+            new AlertDialog.Builder(this)
+                    .setTitle("Mes réglages de collecte")
+                    .setView(box)
+                    .setPositiveButton("Fermer", null)
+                    .show();
+        } catch (Exception e) {
+            toast("Impossible de créer le QR code : " + e.getMessage());
+        }
+    }
+
+    private void startScan() {
+        new AlertDialog.Builder(this)
+                .setTitle("Scanner un QR code de réglages")
+                .setItems(new String[]{"📷  Prendre le QR code en photo",
+                        "🖼️  Choisir une image (capture reçue par message)"}, (d, w) -> {
+                    if (w == 0) {
+                        Intent cam = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+                        scanPhotoUri = null;
+                        if (Build.VERSION.SDK_INT >= 29) {
+                            ContentValues cv = new ContentValues();
+                            cv.put(MediaStore.Images.Media.DISPLAY_NAME, "rappel-poubelles-scan.jpg");
+                            cv.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+                            try {
+                                scanPhotoUri = getContentResolver().insert(
+                                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv);
+                            } catch (Exception ignored) {
+                            }
+                            if (scanPhotoUri != null) {
+                                cam.putExtra(MediaStore.EXTRA_OUTPUT, scanPhotoUri);
+                                cam.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                            }
+                        }
+                        try {
+                            startActivityForResult(cam, REQ_SCAN_PHOTO);
+                        } catch (Exception e) {
+                            toast("Pas d'appareil photo disponible.");
+                        }
+                    } else {
+                        Intent pick = new Intent(Intent.ACTION_GET_CONTENT).setType("image/*")
+                                .addCategory(Intent.CATEGORY_OPENABLE);
+                        startActivityForResult(pick, REQ_SCAN_IMAGE);
+                    }
+                })
+                .show();
+    }
+
+    private void decodeQr(Uri u, boolean deleteAfter) {
+        try {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            try (java.io.InputStream in = getContentResolver().openInputStream(u)) {
+                BitmapFactory.decodeStream(in, null, o);
+            }
+            int sample = 1;
+            while (Math.max(o.outWidth, o.outHeight) / sample > 1600) sample *= 2;
+            BitmapFactory.Options o2 = new BitmapFactory.Options();
+            o2.inSampleSize = sample;
+            Bitmap bm;
+            try (java.io.InputStream in = getContentResolver().openInputStream(u)) {
+                bm = BitmapFactory.decodeStream(in, null, o2);
+            }
+            if (bm == null) throw new Exception("image illisible");
+            decodeBitmap(bm);
+        } catch (Exception e) {
+            toast("Impossible de lire l'image : " + e.getMessage());
+        } finally {
+            if (deleteAfter) {
+                try {
+                    getContentResolver().delete(u, null, null);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+    }
+
+    private void decodeBitmap(Bitmap bm) {
+        try {
+            int w = bm.getWidth(), h = bm.getHeight();
+            int[] px = new int[w * h];
+            bm.getPixels(px, 0, w, 0, 0, w, h);
+            Map<DecodeHintType, Object> hints = new HashMap<>();
+            hints.put(DecodeHintType.TRY_HARDER, Boolean.TRUE);
+            hints.put(DecodeHintType.POSSIBLE_FORMATS,
+                    java.util.Collections.singletonList(BarcodeFormat.QR_CODE));
+            String txt = new MultiFormatReader().decode(
+                    new BinaryBitmap(new HybridBinarizer(new RGBLuminanceSource(w, h, px))), hints).getText();
+            if (txt.startsWith(QR_PREFIX)) {
+                confirmQrSettings(txt);
+            } else {
+                toast("Ce QR code ne contient pas de réglages Rappel Poubelles.");
+            }
+        } catch (Exception e) {
+            toast("Aucun QR code trouvé : recommence en cadrant bien le code, sans reflet.");
+        }
+    }
+
+    private void confirmQrSettings(String link) {
+        try {
+            String d = link.substring(QR_PREFIX.length());
+            JSONObject j = new JSONObject(new String(Base64.decode(d, Base64.URL_SAFE), StandardCharsets.UTF_8));
+            String adr = j.optString("adresse", "");
+            new AlertDialog.Builder(this)
+                    .setTitle("Importer ces réglages de collecte ?")
+                    .setMessage((adr.isEmpty() ? "" : "Adresse : " + adr + "\n\n")
+                            + "Les jours et semaines de tes poubelles seront remplacés. "
+                            + "Ton heure de rappel et ta sonnerie ne changent pas.")
+                    .setPositiveButton("Importer", (x, y) -> applySettings(j))
+                    .setNegativeButton("Annuler", null)
+                    .show();
+        } catch (Exception e) {
+            toast("QR code de réglages illisible.");
+        }
+    }
+
     // ------------------------------------------------------------ assistant de réglage
 
     private void startWizard() {
@@ -631,7 +802,15 @@ public class MainActivity extends Activity {
                 String line;
                 while ((line = r.readLine()) != null) sb.append(line).append('\n');
             }
-            JSONObject j = new JSONObject(sb.toString());
+            applySettings(new JSONObject(sb.toString()));
+        } catch (Exception ex) {
+            toast("Fichier illisible : " + ex.getMessage());
+        }
+    }
+
+    /** Applique des réglages (fichier ou QR code) et affiche le résumé. */
+    private void applySettings(JSONObject j) {
+        try {
             if (!"rappel-poubelles".equals(j.optString("app"))) {
                 toast("Ce fichier n'est pas un fichier de réglages Rappel Poubelles.");
                 return;
@@ -680,7 +859,7 @@ public class MainActivity extends Activity {
                     .show();
             Scheduler.scheduleNext(this);
         } catch (Exception ex) {
-            toast("Fichier illisible : " + ex.getMessage());
+            toast("Réglages illisibles : " + ex.getMessage());
         }
     }
 
@@ -702,27 +881,35 @@ public class MainActivity extends Activity {
         return txt + (on ? "" : " (désactivée)");
     }
 
-    private void exportTo(Uri u) {
-        try {
-            JSONObject j = new JSONObject();
-            j.put("app", "rappel-poubelles");
-            j.put("version", 1);
-            j.put("adresse", p.getString("adresse", ""));
-            j.put("jaune", exportBin("y"));
-            j.put("noire", exportBin("b"));
-            j.put("feries_auto", p.getBoolean("hol_auto", false));
+    /** Réglages au format fichier/QR. personal = avec l'heure du rappel et les relances. */
+    private JSONObject settingsJson(boolean personal) throws Exception {
+        JSONObject j = new JSONObject();
+        j.put("app", "rappel-poubelles");
+        j.put("version", 1);
+        j.put("adresse", p.getString("adresse", ""));
+        j.put("jaune", exportBin("y"));
+        j.put("noire", exportBin("b"));
+        j.put("feries_auto", p.getBoolean("hol_auto", false));
+        if (personal) {
             j.put("rappel", hm("r", 19));
             j.put("limite", hm("s", 23));
             j.put("relance_min", p.getInt("interval", 30));
-            JSONArray arr = new JSONArray();
-            for (long[] x : Scheduler.loadEx(p)) {
-                JSONObject d = new JSONObject();
-                d.put("poubelle", x[0] == Scheduler.YELLOW ? "jaune" : "noire");
-                d.put("date", LocalDate.ofEpochDay(x[1]).toString());
-                d.put("nouvelle", x[2] < 0 ? JSONObject.NULL : LocalDate.ofEpochDay(x[2]).toString());
-                arr.put(d);
-            }
-            j.put("decalages", arr);
+        }
+        JSONArray arr = new JSONArray();
+        for (long[] x : Scheduler.loadEx(p)) {
+            JSONObject d = new JSONObject();
+            d.put("poubelle", x[0] == Scheduler.YELLOW ? "jaune" : "noire");
+            d.put("date", LocalDate.ofEpochDay(x[1]).toString());
+            d.put("nouvelle", x[2] < 0 ? JSONObject.NULL : LocalDate.ofEpochDay(x[2]).toString());
+            arr.put(d);
+        }
+        j.put("decalages", arr);
+        return j;
+    }
+
+    private void exportTo(Uri u) {
+        try {
+            JSONObject j = settingsJson(true);
             try (OutputStream os = getContentResolver().openOutputStream(u)) {
                 os.write(j.toString(2).getBytes(StandardCharsets.UTF_8));
             }
@@ -775,6 +962,23 @@ public class MainActivity extends Activity {
     @SuppressWarnings("deprecation")
     protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
+        if (code == REQ_SCAN_PHOTO) {
+            if (result == RESULT_OK) {
+                if (scanPhotoUri != null) {
+                    decodeQr(scanPhotoUri, true);
+                } else if (data != null && data.getExtras() != null) {
+                    Object o = data.getExtras().get("data");
+                    if (o instanceof Bitmap) decodeBitmap((Bitmap) o);
+                }
+            } else if (scanPhotoUri != null) {
+                try {
+                    getContentResolver().delete(scanPhotoUri, null, null);
+                } catch (Exception ignored) {
+                }
+            }
+            scanPhotoUri = null;
+            return;
+        }
         if (result != RESULT_OK || data == null) return;
         if (code == REQ_PDF && data.getData() != null) {
             Uri u = data.getData();
@@ -788,6 +992,10 @@ public class MainActivity extends Activity {
         }
         if (code == REQ_IMPORT && data.getData() != null) {
             importFrom(data.getData());
+            return;
+        }
+        if (code == REQ_SCAN_IMAGE && data.getData() != null) {
+            decodeQr(data.getData(), false);
             return;
         }
         if (code == REQ_EXPORT && data.getData() != null) {

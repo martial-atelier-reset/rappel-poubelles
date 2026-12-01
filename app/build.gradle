@@ -12,7 +12,7 @@ android {
         targetSdk 34
         // Numéro de compilation GitHub + 100 : augmente à chaque version publiée.
         versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '0').toInteger() + 100)
-        versionName '1.5'
+        versionName '1.6'
     }
 
     // La clé n'est PAS dans le projet : GitLab la recrée à partir des variables secrètes
