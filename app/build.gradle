@@ -10,8 +10,9 @@ android {
         applicationId 'com.atelierreset.poubelles'
         minSdk 26
         targetSdk 34
-        versionCode 5
-        versionName '1.4'
+        // Numéro de compilation GitHub + 100 : augmente à chaque version publiée.
+        versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '0').toInteger() + 100)
+        versionName '1.5'
     }
 
     // La clé n'est PAS dans le projet : GitLab la recrée à partir des variables secrètes
@@ -48,4 +49,8 @@ android {
         abortOnError false
         checkReleaseBuilds false
     }
+}
+
+dependencies {
+    implementation 'com.google.zxing:core:3.5.3'
 }

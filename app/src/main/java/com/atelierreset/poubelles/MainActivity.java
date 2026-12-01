@@ -28,6 +28,14 @@ import android.widget.Spinner;
 import android.widget.Switch;
 import android.widget.TextView;
 
+import android.graphics.Bitmap;
+import android.widget.ImageView;
+
+import com.google.zxing.BarcodeFormat;
+import com.google.zxing.EncodeHintType;
+import com.google.zxing.common.BitMatrix;
+import com.google.zxing.qrcode.QRCodeWriter;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -57,6 +65,7 @@ public class MainActivity extends Activity {
     private static final String[] PAR_JSON = {"toutes", "paires", "impaires", "1sur2"};
     private static final String[] DAYS_JSON = {"lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"};
     private TextView calInfo;
+    private LinearLayout updateBox;
     private Switch holSwitch;
     private LinearLayout permBox, exBox;
     private final Map<String, Button> refBtns = new HashMap<>();
@@ -77,9 +86,18 @@ public class MainActivity extends Activity {
         root.setPadding(dp(16), dp(12), dp(16), dp(32));
         sv.addView(root);
 
+        updateBox = new LinearLayout(this);
+        updateBox.setOrientation(LinearLayout.VERTICAL);
+        root.addView(updateBox);
+
         weekInfo = text(17, true);
         weekInfo.setPadding(0, 0, 0, dp(4));
         root.addView(weekInfo);
+
+        Button wizard = new Button(this);
+        wizard.setText("🪄  Assistant de réglage rapide");
+        wizard.setOnClickListener(v -> startWizard());
+        root.addView(wizard);
 
         root.addView(header("📄  Calendrier de la mairie"));
         calInfo = text(14, false);
@@ -162,6 +180,17 @@ public class MainActivity extends Activity {
         exp.setOnClickListener(v -> startExport());
         root.addView(exp);
 
+        root.addView(header("📲  Partager l'appli"));
+        Button share = new Button(this);
+        share.setText("Afficher le QR code de téléchargement");
+        share.setOnClickListener(v -> showShare());
+        root.addView(share);
+        Button checkUp = new Button(this);
+        checkUp.setText("🔄  Rechercher une mise à jour");
+        checkUp.setOnClickListener(v -> checkUpdate(true));
+        root.addView(checkUp);
+        root.addView(text(13, false, "Version installée : " + Updater.installedName(this)));
+
         permBox = new LinearLayout(this);
         permBox.setOrientation(LinearLayout.VERTICAL);
         root.addView(permBox);
@@ -180,6 +209,7 @@ public class MainActivity extends Activity {
         super.onResume();
         Scheduler.ensureScheduled(this);
         refresh();
+        checkUpdate(false);
     }
 
     @Override
@@ -420,6 +450,135 @@ public class MainActivity extends Activity {
                 t.getYear(), t.getMonthValue() - 1, t.getDayOfMonth());
         dp.setTitle(title);
         dp.show();
+    }
+
+    // ------------------------------------------------------------ mise à jour
+
+    private void checkUpdate(boolean manual) {
+        Updater.check(this, r -> {
+            if (isFinishing()) return;
+            updateBox.removeAllViews();
+            if (r == null) {
+                if (manual) toast("L'appli est à jour ✅ (ou pas de connexion Internet)");
+                return;
+            }
+            TextView t = text(16, true, "🆕  Nouvelle version " + r.name + " disponible");
+            t.setBackgroundColor(0xFFE8F5E9);
+            t.setPadding(dp(12), dp(10), dp(12), dp(4));
+            updateBox.addView(t);
+            Button b = new Button(this);
+            b.setText("Mettre à jour maintenant");
+            b.setOnClickListener(v -> Updater.downloadAndInstall(this, r));
+            updateBox.addView(b);
+        });
+    }
+
+    // ------------------------------------------------------------ partage (QR code)
+
+    private void showShare() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(8), dp(16), 0);
+        box.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+        ImageView img = new ImageView(this);
+        Bitmap qr = qrCode(Updater.DOWNLOAD_URL, dp(260));
+        if (qr != null) img.setImageBitmap(qr);
+        box.addView(img, new LinearLayout.LayoutParams(dp(260), dp(260)));
+        box.addView(text(14, false,
+                "Scanne ce code avec l'appareil photo de l'autre téléphone : l'appli se télécharge, "
+                        + "il n'y a plus qu'à l'ouvrir pour l'installer.\nElle se mettra ensuite à jour toute seule."));
+        new AlertDialog.Builder(this)
+                .setTitle("Partager Rappel Poubelles")
+                .setView(box)
+                .setPositiveButton("Envoyer le lien", (d, w) -> {
+                    Intent send = new Intent(Intent.ACTION_SEND)
+                            .setType("text/plain")
+                            .putExtra(Intent.EXTRA_TEXT, "🗑️ Rappel Poubelles, l'appli qui rappelle de sortir "
+                                    + "les poubelles : " + Updater.DOWNLOAD_URL);
+                    startActivity(Intent.createChooser(send, "Envoyer le lien"));
+                })
+                .setNegativeButton("Fermer", null)
+                .show();
+    }
+
+    private static Bitmap qrCode(String text, int size) {
+        try {
+            Map<EncodeHintType, Object> hints = new HashMap<>();
+            hints.put(EncodeHintType.MARGIN, 1);
+            BitMatrix m = new QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, hints);
+            int w = m.getWidth(), h = m.getHeight();
+            int[] px = new int[w * h];
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) px[y * w + x] = m.get(x, y) ? 0xFF000000 : 0xFFFFFFFF;
+            }
+            return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    // ------------------------------------------------------------ assistant de réglage
+
+    private void startWizard() {
+        new AlertDialog.Builder(this)
+                .setTitle("Assistant de réglage")
+                .setMessage("Prends le calendrier de collecte de ta commune (papier ou PDF). "
+                        + "Pour chaque poubelle, je te demande à quel rythme elle passe et UNE date de passage. "
+                        + "L'appli en déduit le jour et les semaines, pour toute l'année.")
+                .setPositiveButton("C'est parti", (d, w) -> wizardBin("y", "🟡 Poubelle JAUNE (tri)",
+                        () -> wizardBin("b", "🟣 Poubelle NOIRE (ordures ménagères)", this::wizardEnd)))
+                .setNegativeButton("Annuler", null)
+                .show();
+    }
+
+    private void wizardBin(String k, String label, Runnable next) {
+        new AlertDialog.Builder(this)
+                .setTitle(label + " : elle passe…")
+                .setItems(new String[]{"Toutes les semaines", "Une semaine sur deux", "Je n'ai pas cette poubelle"},
+                        (d, w) -> {
+                            if (w == 2) {
+                                p.edit().putBoolean(k + "_on", false).apply();
+                                next.run();
+                                return;
+                            }
+                            pickDate("Une date de passage (" + label + ")", epoch -> {
+                                LocalDate day = LocalDate.ofEpochDay(epoch);
+                                p.edit()
+                                        .putBoolean(k + "_on", true)
+                                        .putInt(k + "_day", day.getDayOfWeek().getValue() - 1)
+                                        .putInt(k + "_par", w == 0 ? 0 : Scheduler.PAR_EVERY_2_FROM_DATE)
+                                        .putLong(k + "_ref", epoch)
+                                        .apply();
+                                next.run();
+                            });
+                        })
+                .setCancelable(false)
+                .show();
+    }
+
+    private void wizardEnd() {
+        new AlertDialog.Builder(this)
+                .setTitle("Jours fériés")
+                .setMessage("Quand un jour férié tombe en semaine, ta commune décale-t-elle les collectes "
+                        + "au lendemain ? (C'est le cas le plus courant ; vérifie sur ton calendrier.)")
+                .setPositiveButton("Oui, décaler", (d, w) -> finishWizard(true))
+                .setNegativeButton("Non / je ne sais pas", (d, w) -> finishWizard(false))
+                .setCancelable(false)
+                .show();
+    }
+
+    private void finishWizard(boolean hol) {
+        p.edit().putBoolean("hol_auto", hol).apply();
+        Scheduler.scheduleNext(this);
+        String next = p.getLong("next_time", 0) > System.currentTimeMillis()
+                ? "Prochain rappel : " + Scheduler.formatDate(p.getLong("next_time", 0))
+                : "Aucun rappel programmé.";
+        new AlertDialog.Builder(this)
+                .setTitle("C'est réglé ✅")
+                .setMessage(next + "\n\nVérifie l'heure du rappel et la sonnerie plus bas.")
+                .setPositiveButton("OK", (d, w) -> recreate())
+                .setCancelable(false)
+                .show();
     }
 
     // ------------------------------------------------------------ calendrier PDF
