@@ -417,9 +417,24 @@ public class MainActivity extends Activity {
                     "Pour l'écran clignotant quand le téléphone est verrouillé.",
                     new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, pkgUri()));
         }
-        permRow(missing, Settings.canDrawOverlays(this), "Affichage par-dessus les autres applis",
+        boolean overlay = Settings.canDrawOverlays(this);
+        permRow(missing, overlay, "Affichage par-dessus les autres applis",
                 "Pour l'écran clignotant quand tu utilises le téléphone.",
                 new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkgUri()));
+        if (!overlay && Build.VERSION.SDK_INT >= 33) {
+            // Android 13+ verrouille ce réglage pour les applis installées hors Play Store.
+            TextView h = text(14, false, "Interrupteur grisé, « Contrôlé par un paramètre restreint » ? "
+                    + "Touche « Infos de l'appli », puis le menu ⋮ en haut à droite → "
+                    + "« Autoriser les paramètres restreints ». Reviens ensuite sur « Régler ».");
+            h.setTextColor(0xFFB71C1C);
+            h.setPadding(dp(28), 0, 0, 0);
+            permBox.addView(h);
+            Button info = new Button(this);
+            info.setText("Infos de l'appli");
+            info.setOnClickListener(v -> startActivity(
+                    new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri())));
+            permBox.addView(info);
+        }
         permRow(missing, pm.isIgnoringBatteryOptimizations(getPackageName()), "Batterie sans restriction",
                 "Sinon le téléphone peut retarder ou bloquer le rappel.",
                 new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkgUri()));
