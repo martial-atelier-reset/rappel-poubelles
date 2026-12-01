@@ -133,6 +133,15 @@ public final class Scheduler {
         return m;
     }
 
+    /** Prochain jour de passage (aujourd'hui compris) de la poubelle bit, ou -1. */
+    public static long nextCollection(SharedPreferences p, int bit) {
+        LocalDate d = LocalDate.now();
+        for (int i = 0; i <= 31; i++) {
+            if ((binsForDate(p, d.plusDays(i)) & bit) != 0) return d.plusDays(i).toEpochDay();
+        }
+        return -1;
+    }
+
     // ------------------------------------------------ jours fériés (France)
 
     /** Nombre de jours fériés (lundi à samedi) dans la semaine, avant ou le jour même. */

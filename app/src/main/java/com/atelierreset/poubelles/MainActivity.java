@@ -343,17 +343,35 @@ public class MainActivity extends Activity {
             changed();
         }));
         refBtns.put(k, refBtn);
+        // Décaler d'une semaine : pour une tournée voisine décalée (ex. centre-bourg), sans quitter ce mode.
+        Button shift = new Button(this);
+        shift.setText("⇄  Décaler d'une semaine");
+        shift.setOnClickListener(v -> {
+            long ref = p.getLong(k + "_ref", -1);
+            if (ref < 0) {
+                toast("Choisis d'abord un jour de passage.");
+                return;
+            }
+            p.edit().putLong(k + "_ref", ref + 7).apply();
+            changed();
+            long nx = Scheduler.nextCollection(p, "y".equals(k) ? Scheduler.YELLOW : Scheduler.BLACK);
+            if (nx >= 0) toast("Décalé d'une semaine : prochain passage le " + Scheduler.fmtDay(nx));
+        });
+        LinearLayout refBox = new LinearLayout(this);
+        refBox.setOrientation(LinearLayout.VERTICAL);
+        refBox.addView(refBtn);
+        refBox.addView(shift);
         par.setOnItemSelectedListener(listener(pos -> {
-            refBtn.setVisibility(pos == Scheduler.PAR_EVERY_2_FROM_DATE ? View.VISIBLE : View.GONE);
+            refBox.setVisibility(pos == Scheduler.PAR_EVERY_2_FROM_DATE ? View.VISIBLE : View.GONE);
             if (pos != p.getInt(k + "_par", 0)) {
                 p.edit().putInt(k + "_par", pos).apply();
                 changed();
             }
         }));
         inner.addView(par);
-        refBtn.setVisibility(p.getInt(k + "_par", 0) == Scheduler.PAR_EVERY_2_FROM_DATE
+        refBox.setVisibility(p.getInt(k + "_par", 0) == Scheduler.PAR_EVERY_2_FROM_DATE
                 ? View.VISIBLE : View.GONE);
-        inner.addView(refBtn);
+        inner.addView(refBox);
         return box;
     }
 
@@ -371,8 +389,10 @@ public class MainActivity extends Activity {
         soundBtn.setText("🎵  Sonnerie : " + soundName());
         for (Map.Entry<String, Button> e : refBtns.entrySet()) {
             long ref = p.getLong(e.getKey() + "_ref", -1);
+            long nx = Scheduler.nextCollection(p, "y".equals(e.getKey()) ? Scheduler.YELLOW : Scheduler.BLACK);
             e.getValue().setText(ref < 0
                     ? "⚠️ Choisis un jour de passage connu"
+                    : nx >= 0 ? "📅  Prochain passage : " + Scheduler.fmtDay(nx) + "\n(toucher pour changer)"
                     : "Un jour de passage connu : " + Scheduler.fmtDay(ref));
         }
         refreshEx();
