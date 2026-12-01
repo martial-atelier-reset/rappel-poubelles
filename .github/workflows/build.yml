@@ -3,6 +3,10 @@ name: Construire l'APK
 on:
   push:
     branches: [main]
+    # La liste des communes est lue en ligne par l'appli : pas besoin de recompiler pour elle.
+    paths-ignore:
+      - 'app/src/main/assets/presets.json'
+      - 'README.md'
   workflow_dispatch:
 
 permissions:
