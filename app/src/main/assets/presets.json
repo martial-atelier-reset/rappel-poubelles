@@ -1,8 +1,8 @@
 {
   "presets": [
     {
-      "nom": "Mazé (tournée de la Ruelle de Montevroult) – lundi / mercredi",
-      "adresse": "Mazé (tournée de la Ruelle de Montevroult) – Baugeois-Vallée",
+      "nom": "Mazé – tournée du lundi (noire) / mercredi (jaune)",
+      "adresse": "Mazé (Mazé-Milon) – Baugeois-Vallée",
       "noire": {
         "actif": true,
         "jour": "lundi",
@@ -21,9 +21,9 @@
       "version": 1,
       "secteur": "Baugeois-Vallée",
       "communes": [
-        "Mazé-Milon – Mazé (tournée de la Ruelle de Montevroult)"
+        "Mazé-Milon – Mazé (noire le lundi, jaune le mercredi)"
       ],
-      "remarque": "Calendrier propre à cette tournée : vérifie que ta rue a bien les mêmes jours."
+      "remarque": "Mazé a plusieurs tournées décalées d'une semaine : vérifie sur ton calendrier qu'un passage tombe bien le lundi 28 décembre 2026 (noire) et le mercredi 30 décembre 2026 (jaune)."
     },
     {
       "nom": "Mardi – zone A",
