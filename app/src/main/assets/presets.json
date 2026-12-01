@@ -1,7 +1,7 @@
 {
   "presets": [
     {
-      "nom": "Mazé-Milon (Mazé) – lundi / mercredi",
+      "nom": "Mazé (tournée de la Ruelle de Montevroult) – lundi / mercredi",
       "adresse": "Mazé (tournée de la Ruelle de Montevroult) – Baugeois-Vallée",
       "noire": {
         "actif": true,
@@ -18,10 +18,15 @@
       "feries_auto": true,
       "decalages": [],
       "app": "rappel-poubelles",
-      "version": 1
+      "version": 1,
+      "secteur": "Baugeois-Vallée",
+      "communes": [
+        "Mazé-Milon – Mazé (tournée de la Ruelle de Montevroult)"
+      ],
+      "remarque": "Calendrier propre à cette tournée : vérifie que ta rue a bien les mêmes jours."
     },
     {
-      "nom": "Longué (hors Jumelles) et zone A du mardi",
+      "nom": "Mardi – zone A",
       "adresse": "Mardi zone A : Longué (hors Jumelles), Concourson-sur-Layon, Parnay, Souzay-Champigny, St-Georges-sur-Layon, Turquant",
       "noire": {
         "actif": true,
@@ -38,10 +43,20 @@
       "feries_auto": true,
       "decalages": [],
       "app": "rappel-poubelles",
-      "version": 1
+      "version": 1,
+      "secteur": "Agglo Saumur Val de Loire",
+      "communes": [
+        "Longué-Jumelles – Longué (hors Jumelles)",
+        "Concourson-sur-Layon",
+        "Parnay",
+        "Souzay-Champigny",
+        "Saint-Georges-sur-Layon",
+        "Turquant"
+      ],
+      "remarque": "Calendrier 2026 vérifié ; à revérifier quand le calendrier 2027 sortira."
     },
     {
-      "nom": "Jumelles et zone B du jeudi",
+      "nom": "Jeudi – zone B",
       "adresse": "Jeudi zone B : Jumelles, Brossay, Courléon, Grézillé, La Lande-Chasles, Louerre, Noyant-la-Plaine, Le Puy-Notre-Dame, Vaudelnay, Vernantes, Vernoil-le-Fourrier",
       "noire": {
         "actif": true,
@@ -58,10 +73,25 @@
       "feries_auto": true,
       "decalages": [],
       "app": "rappel-poubelles",
-      "version": 1
+      "version": 1,
+      "secteur": "Agglo Saumur Val de Loire",
+      "communes": [
+        "Longué-Jumelles – Jumelles",
+        "Brossay",
+        "Courléon",
+        "Grézillé",
+        "La Lande-Chasles",
+        "Louerre",
+        "Noyant-la-Plaine",
+        "Le Puy-Notre-Dame",
+        "Vaudelnay",
+        "Vernantes",
+        "Vernoil-le-Fourrier"
+      ],
+      "remarque": "Calendrier 2026 vérifié ; à revérifier quand le calendrier 2027 sortira."
     },
     {
-      "nom": "Zone B du mardi (Fontevraud, Montsoreau…)",
+      "nom": "Mardi – zone B",
       "adresse": "Mardi zone B : Ambillou-Château, Brigné, Fontevraud-l'Abbaye, Montsoreau, Varrains",
       "noire": {
         "actif": true,
@@ -78,10 +108,19 @@
       "feries_auto": true,
       "decalages": [],
       "app": "rappel-poubelles",
-      "version": 1
+      "version": 1,
+      "secteur": "Agglo Saumur Val de Loire",
+      "communes": [
+        "Ambillou-Château",
+        "Brigné",
+        "Fontevraud-l'Abbaye",
+        "Montsoreau",
+        "Varrains"
+      ],
+      "remarque": "Calendrier 2026 vérifié ; à revérifier quand le calendrier 2027 sortira."
     },
     {
-      "nom": "Zone A du jeudi (Distré, Les Ulmes…)",
+      "nom": "Jeudi – zone A",
       "adresse": "Jeudi zone A : Dénezé-sous-Doué, Distré, Forges, Meigné, Rou-Marson, St-Georges-des-Sept-Voies, Le Thoureil, Les Ulmes, Verrie",
       "noire": {
         "actif": true,
@@ -98,7 +137,20 @@
       "feries_auto": true,
       "decalages": [],
       "app": "rappel-poubelles",
-      "version": 1
+      "version": 1,
+      "secteur": "Agglo Saumur Val de Loire",
+      "communes": [
+        "Dénezé-sous-Doué",
+        "Distré",
+        "Forges",
+        "Meigné",
+        "Rou-Marson",
+        "Saint-Georges-des-Sept-Voies",
+        "Le Thoureil",
+        "Les Ulmes",
+        "Verrie"
+      ],
+      "remarque": "Calendrier 2026 vérifié ; à revérifier quand le calendrier 2027 sortira."
     }
   ]
 }

@@ -706,37 +706,88 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------ bibliothèque de réglages
 
+    /** Étape 1 : mes réglages, ou un secteur (communauté de communes / agglo). */
     private void showLibrary() {
         List<Presets.Item> items = Presets.all(this);
-        String[] labels = new String[items.size() + 1];
-        labels[0] = "➕  Ranger mes réglages actuels dans la liste…";
-        for (int i = 0; i < items.size(); i++) {
-            labels[i + 1] = (items.get(i).mine ? "⭐ " : "📍 ") + items.get(i).name();
+        List<String> sectors = new ArrayList<>();
+        boolean hasMine = false;
+        for (Presets.Item it : items) {
+            if (it.mine) {
+                hasMine = true;
+                continue;
+            }
+            String sec = it.json.optString("secteur", "Autres");
+            if (!sectors.contains(sec)) sectors.add(sec);
+        }
+        java.util.Collections.sort(sectors);
+        List<String> labels = new ArrayList<>();
+        List<Runnable> actions = new ArrayList<>();
+        labels.add("➕  Ranger mes réglages actuels dans la liste…");
+        actions.add(this::saveCurrentToList);
+        if (hasMine) {
+            labels.add("⭐  Mes réglages rangés");
+            actions.add(() -> showMine(items));
+        }
+        for (String sec : sectors) {
+            labels.add("🗺️  " + sec);
+            actions.add(() -> showSector(items, sec));
         }
         new AlertDialog.Builder(this)
-                .setTitle("Réglages par commune")
-                .setItems(labels, (d, w) -> {
-                    if (w == 0) {
-                        saveCurrentToList();
-                    } else {
-                        showPreset(items.get(w - 1));
-                    }
-                })
+                .setTitle("Choisis ton secteur")
+                .setItems(labels.toArray(new String[0]), (d, w) -> actions.get(w).run())
                 .setNegativeButton("Fermer", null)
                 .show();
     }
 
-    private void showPreset(Presets.Item it) {
+    /** Étape 2 : les communes du secteur, par ordre alphabétique. */
+    private void showSector(List<Presets.Item> items, String sector) {
+        List<String[]> rows = new ArrayList<>(); // {libellé, index}
+        for (int i = 0; i < items.size(); i++) {
+            Presets.Item it = items.get(i);
+            if (it.mine || !sector.equals(it.json.optString("secteur", "Autres"))) continue;
+            JSONArray com = it.json.optJSONArray("communes");
+            if (com == null || com.length() == 0) {
+                rows.add(new String[]{it.name(), String.valueOf(i)});
+            } else {
+                for (int c = 0; c < com.length(); c++) rows.add(new String[]{com.optString(c), String.valueOf(i)});
+            }
+        }
+        java.text.Collator col = java.text.Collator.getInstance(Locale.FRANCE);
+        rows.sort((x, y) -> col.compare(x[0], y[0]));
+        String[] labels = new String[rows.size()];
+        for (int i = 0; i < rows.size(); i++) labels[i] = "📍 " + rows.get(i)[0];
+        new AlertDialog.Builder(this)
+                .setTitle(sector + " : ta commune")
+                .setItems(labels, (d, w) -> showPreset(items.get(Integer.parseInt(rows.get(w)[1])), rows.get(w)[0]))
+                .setNegativeButton("Retour", (d, w) -> showLibrary())
+                .show();
+    }
+
+    private void showMine(List<Presets.Item> items) {
+        List<Presets.Item> mine = new ArrayList<>();
+        for (Presets.Item it : items) if (it.mine) mine.add(it);
+        String[] labels = new String[mine.size()];
+        for (int i = 0; i < mine.size(); i++) labels[i] = "⭐ " + mine.get(i).name();
+        new AlertDialog.Builder(this)
+                .setTitle("Mes réglages rangés")
+                .setItems(labels, (d, w) -> showPreset(mine.get(w), mine.get(w).name()))
+                .setNegativeButton("Retour", (d, w) -> showLibrary())
+                .show();
+    }
+
+    private void showPreset(Presets.Item it, String title) {
         String adr = it.json.optString("adresse", "");
+        String rem = it.json.optString("remarque", "");
         AlertDialog.Builder b = new AlertDialog.Builder(this)
-                .setTitle(it.name())
+                .setTitle(title)
                 .setMessage((adr.isEmpty() ? "" : adr + "\n\n") + describeSettings(it.json)
+                        + (rem.isEmpty() ? "" : "\n\nℹ️ " + rem)
                         + (it.mine ? "\n\n⭐ Rangé par toi" : "\n\n📍 Préparé et vérifié avec Claude"))
-                .setPositiveButton("🔳 QR code", (d, w) -> showQrFor(it.json, it.name()))
+                .setPositiveButton("🔳 QR code", (d, w) -> showQrFor(compactFor(it.json, title), title))
                 .setNeutralButton("Appliquer ici", (d, w) -> new AlertDialog.Builder(this)
                         .setTitle("Appliquer sur CE téléphone ?")
-                        .setMessage("Les jours de collecte de ce téléphone seront remplacés par « "
-                                + it.name() + " ». Ton heure de rappel et ta sonnerie ne changent pas.")
+                        .setMessage("Les jours de collecte de ce téléphone seront remplacés par ceux de « "
+                                + title + " ». Ton heure de rappel et ta sonnerie ne changent pas.")
                         .setPositiveButton("Appliquer", (x, y) -> applySettings(it.json))
                         .setNegativeButton("Annuler", null)
                         .show());
@@ -749,6 +800,21 @@ public class MainActivity extends Activity {
             b.setNegativeButton("Fermer", null);
         }
         b.show();
+    }
+
+    /** Version allégée pour le QR code : sans la liste des communes, nommée d'après la commune choisie. */
+    private JSONObject compactFor(JSONObject src, String title) {
+        try {
+            JSONObject j = new JSONObject(src.toString());
+            j.remove("communes");
+            j.remove("remarque");
+            String sec = j.optString("secteur", "");
+            j.put("nom", title);
+            j.put("adresse", sec.isEmpty() ? title : title + " (" + sec + ")");
+            return j;
+        } catch (Exception e) {
+            return src;
+        }
     }
 
     private String describeSettings(JSONObject j) {
