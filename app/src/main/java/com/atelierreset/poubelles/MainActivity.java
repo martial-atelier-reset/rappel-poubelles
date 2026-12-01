@@ -376,6 +376,13 @@ public class MainActivity extends Activity {
                     "Autoriser le plein écran",
                     new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, pkgUri()));
         }
+        if (!Settings.canDrawOverlays(this)) {
+            header = addPermHeader(header);
+            addPerm("Pour que l'écran clignotant s'affiche en grand même quand tu utilises le téléphone "
+                            + "(sinon, seulement un bandeau en haut).",
+                    "Autoriser l'affichage par-dessus les autres applis",
+                    new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkgUri()));
+        }
         PowerManager pm = getSystemService(PowerManager.class);
         if (!pm.isIgnoringBatteryOptimizations(getPackageName())) {
             header = addPermHeader(header);

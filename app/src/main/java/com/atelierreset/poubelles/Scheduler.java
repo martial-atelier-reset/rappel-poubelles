@@ -402,6 +402,16 @@ public final class Scheduler {
         n.flags |= Notification.FLAG_INSISTENT; // le son tourne en boucle
         nm.cancel(NOTIF_ID);
         nm.notify(NOTIF_ID, n);
+
+        // Avec l'autorisation « afficher par-dessus les autres applis », Android laisse l'appli
+        // ouvrir l'écran clignotant même quand le téléphone est en cours d'utilisation.
+        if (android.provider.Settings.canDrawOverlays(c)) {
+            try {
+                c.startActivity(i);
+            } catch (Exception ignored) {
+                // La notification plein écran reste là de toute façon.
+            }
+        }
     }
 
     // ---------------------------------------------------------------- textes
