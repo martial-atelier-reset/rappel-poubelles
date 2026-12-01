@@ -80,6 +80,10 @@ public class MainActivity extends Activity {
     private static final String[] DAYS_JSON = {"lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"};
     private TextView calInfo;
     private LinearLayout updateBox;
+    private View tabMain, tabSet;
+    private Button tabMainBtn, tabSetBtn;
+    private TextView permWarn;
+    private int currentTab;
     private Switch holSwitch;
     private LinearLayout permBox, exBox;
     private final Map<String, Button> refBtns = new HashMap<>();
@@ -94,66 +98,77 @@ public class MainActivity extends Activity {
         p = Scheduler.prefs(this);
         setTitle("🗑️ Rappel Poubelles");
 
-        ScrollView sv = new ScrollView(this);
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(16), dp(12), dp(16), dp(32));
-        sv.addView(root);
+        // ---------- barre des deux onglets
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        tabMainBtn = tabButton("🗑️  Mes poubelles");
+        tabSetBtn = tabButton("⚙️  Paramètres");
+        tabs.addView(tabMainBtn, new LinearLayout.LayoutParams(0, dp(56), 1f));
+        tabs.addView(tabSetBtn, new LinearLayout.LayoutParams(0, dp(56), 1f));
+        page.addView(tabs);
 
+        ScrollView svMain = new ScrollView(this);
+        ScrollView svSet = new ScrollView(this);
+        LinearLayout root = column();   // onglet « Mes poubelles »
+        LinearLayout set = column();    // onglet « Paramètres »
+        svMain.addView(root);
+        svSet.addView(set);
+        page.addView(svMain, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        page.addView(svSet, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        tabMain = svMain;
+        tabSet = svSet;
+        tabMainBtn.setOnClickListener(v -> showTab(0));
+        tabSetBtn.setOnClickListener(v -> showTab(1));
+
+        // =====================================================================
+        // ONGLET 1 : MES POUBELLES (l'essentiel)
+        // =====================================================================
         updateBox = new LinearLayout(this);
         updateBox.setOrientation(LinearLayout.VERTICAL);
         root.addView(updateBox);
 
-        weekInfo = text(17, true);
+        weekInfo = text(18, true);
         weekInfo.setPadding(0, 0, 0, dp(4));
         root.addView(weekInfo);
 
-        Button wizard = new Button(this);
-        wizard.setText("🪄  Assistant de réglage rapide");
-        wizard.setOnClickListener(v -> startWizard());
-        root.addView(wizard);
+        status = text(16, true);
+        status.setPadding(0, dp(8), 0, dp(4));
+        root.addView(status);
 
-        root.addView(header("📄  Calendrier de la mairie"));
-        calInfo = text(14, false);
-        root.addView(calInfo);
-        Button openCal = new Button(this);
-        openCal.setText("📄  Ouvrir mon calendrier de collecte");
-        openCal.setOnClickListener(v -> openCalendar());
-        root.addView(openCal);
-        Button pickCal = new Button(this);
-        pickCal.setText("Choisir / changer le PDF du calendrier");
-        pickCal.setOnClickListener(v -> pickCalendar());
-        root.addView(pickCal);
-        Button lib = new Button(this);
-        lib.setText("📚  Réglages par commune (partager ou appliquer)");
-        lib.setOnClickListener(v -> showLibrary());
-        root.addView(lib);
-
-        Button shareCfg = new Button(this);
-        shareCfg.setText("🔳  Partager mes réglages de collecte (QR code)");
-        shareCfg.setOnClickListener(v -> showSettingsQr());
-        root.addView(shareCfg);
-        Button scan = new Button(this);
-        scan.setText("📷  Scanner un QR code de réglages");
-        scan.setOnClickListener(v -> startScan());
-        root.addView(scan);
-
-        Button imp = new Button(this);
-        imp.setText("📥  Importer des réglages (fichier préparé par Claude)");
-        imp.setOnClickListener(v -> startImport());
-        root.addView(imp);
+        permWarn = text(15, true, "⚠️  Il manque des autorisations : touche ici pour les régler.");
+        permWarn.setTextColor(0xFFB71C1C);
+        permWarn.setOnClickListener(v -> showTab(1));
+        root.addView(permWarn);
 
         root.addView(binSection("y", "🟡  Poubelle JAUNE (tri)",
                 Scheduler.COLOR_YELLOW, 0xFF000000, 0xFFFFF8D0));
         root.addView(binSection("b", "🟣  Poubelle NOIRE (ordures ménagères)",
                 Scheduler.COLOR_VIOLET, 0xFFFFFFFF, 0xFFF3E5F5));
 
-        root.addView(header("⏰  Rappel"));
+        Button test = new Button(this);
+        test.setText("🔔  Tester la sonnerie maintenant");
+        test.setOnClickListener(v -> testRing());
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.topMargin = dp(16);
+        root.addView(test, tlp);
+
+        Button toSettings = new Button(this);
+        toSettings.setText("⚙️  Heure du rappel, sonnerie, jours fériés… → Paramètres");
+        toSettings.setOnClickListener(v -> showTab(1));
+        root.addView(toSettings);
+
+        // =====================================================================
+        // ONGLET 2 : PARAMÈTRES
+        // =====================================================================
+        set.addView(header("⏰  Rappel"));
         timeBtn = new Button(this);
         timeBtn.setOnClickListener(v -> pickTime("r", 19));
-        root.addView(timeBtn);
+        set.addView(timeBtn);
 
-        root.addView(text(15, false, "Tant que tu n'as pas glissé vers la droite, ça resonne toutes les :"));
+        set.addView(text(15, false, "Tant que tu n'as pas glissé vers la droite, ça resonne toutes les :"));
         Spinner interval = spinner(new String[]{"15 minutes", "30 minutes", "45 minutes", "1 heure"});
         int cur = p.getInt("interval", 30);
         for (int i = 0; i < INTERVALS.length; i++) if (INTERVALS[i] == cur) interval.setSelection(i);
@@ -163,19 +178,17 @@ public class MainActivity extends Activity {
                 changed();
             }
         }));
-        root.addView(interval);
-
-        soundBtn = new Button(this);
-        soundBtn.setOnClickListener(v -> pickSound());
-        root.addView(soundBtn);
+        set.addView(interval);
 
         stopBtn = new Button(this);
         stopBtn.setOnClickListener(v -> pickTime("s", 23));
-        root.addView(stopBtn);
+        set.addView(stopBtn);
 
-        root.addView(header("📅  Collectes décalées (jours fériés)"));
-        root.addView(text(14, false,
-                "Note ici les jours de rattrapage indiqués sur ton calendrier de collecte."));
+        soundBtn = new Button(this);
+        soundBtn.setOnClickListener(v -> pickSound());
+        set.addView(soundBtn);
+
+        set.addView(header("📅  Jours fériés et collectes décalées"));
         holSwitch = new Switch(this);
         holSwitch.setText("Jours fériés : décaler automatiquement les collectes de la semaine au lendemain");
         holSwitch.setTextSize(15);
@@ -184,46 +197,71 @@ public class MainActivity extends Activity {
             p.edit().putBoolean("hol_auto", c).apply();
             changed();
         });
-        root.addView(holSwitch);
-        root.addView(text(13, false, "Autres décalages (si ton calendrier en indique) :"));
+        set.addView(holSwitch);
+        set.addView(text(13, false, "Autres décalages (si ton calendrier en indique) :"));
         exBox = new LinearLayout(this);
         exBox.setOrientation(LinearLayout.VERTICAL);
-        root.addView(exBox);
+        set.addView(exBox);
         Button addEx = new Button(this);
         addEx.setText("➕  Ajouter une collecte décalée");
         addEx.setOnClickListener(v -> addEx());
-        root.addView(addEx);
+        set.addView(addEx);
 
-        status = text(16, true);
-        status.setPadding(0, dp(16), 0, dp(8));
-        root.addView(status);
-
-        Button test = new Button(this);
-        test.setText("🔔  Tester la sonnerie maintenant");
-        test.setOnClickListener(v -> testRing());
-        root.addView(test);
-
+        set.addView(header("🗺️  Réglages de collecte"));
+        Button wizard = new Button(this);
+        wizard.setText("🪄  Assistant de réglage rapide");
+        wizard.setOnClickListener(v -> startWizard());
+        set.addView(wizard);
+        Button lib = new Button(this);
+        lib.setText("📚  Réglages par commune (partager ou appliquer)");
+        lib.setOnClickListener(v -> showLibrary());
+        set.addView(lib);
+        Button shareCfg = new Button(this);
+        shareCfg.setText("🔳  Partager mes réglages de collecte (QR code)");
+        shareCfg.setOnClickListener(v -> showSettingsQr());
+        set.addView(shareCfg);
+        Button scan = new Button(this);
+        scan.setText("📷  Scanner un QR code de réglages");
+        scan.setOnClickListener(v -> startScan());
+        set.addView(scan);
+        Button imp = new Button(this);
+        imp.setText("📥  Importer des réglages (fichier)");
+        imp.setOnClickListener(v -> startImport());
+        set.addView(imp);
         Button exp = new Button(this);
         exp.setText("📤  Sauvegarder mes réglages dans un fichier");
         exp.setOnClickListener(v -> startExport());
-        root.addView(exp);
+        set.addView(exp);
 
-        root.addView(header("📲  Partager l'appli"));
+        set.addView(header("📄  Calendrier de la mairie"));
+        calInfo = text(14, false);
+        set.addView(calInfo);
+        Button openCal = new Button(this);
+        openCal.setText("📄  Ouvrir mon calendrier de collecte");
+        openCal.setOnClickListener(v -> openCalendar());
+        set.addView(openCal);
+        Button pickCal = new Button(this);
+        pickCal.setText("Choisir / changer le PDF du calendrier");
+        pickCal.setOnClickListener(v -> pickCalendar());
+        set.addView(pickCal);
+
+        set.addView(header("📲  Partager l'appli et mises à jour"));
         Button share = new Button(this);
         share.setText("Afficher le QR code de téléchargement");
         share.setOnClickListener(v -> showShare());
-        root.addView(share);
+        set.addView(share);
         Button checkUp = new Button(this);
         checkUp.setText("🔄  Rechercher une mise à jour");
         checkUp.setOnClickListener(v -> checkUpdate(true));
-        root.addView(checkUp);
-        root.addView(text(13, false, "Version installée : " + Updater.installedName(this)));
+        set.addView(checkUp);
+        set.addView(text(13, false, "Version installée : " + Updater.installedName(this)));
 
         permBox = new LinearLayout(this);
         permBox.setOrientation(LinearLayout.VERTICAL);
-        root.addView(permBox);
+        set.addView(permBox);
 
-        setContentView(sv);
+        setContentView(page);
+        showTab(b != null ? b.getInt("tab", 0) : 0);
 
         handleLink(getIntent());
 
@@ -393,6 +431,7 @@ public class MainActivity extends Activity {
         if (!header) {
             permBox.addView(text(14, false, "\n✅ Toutes les autorisations d'Android sont en place."));
         }
+        permWarn.setVisibility(header ? View.VISIBLE : View.GONE);
         addBrandSettings();
     }
 
@@ -544,6 +583,43 @@ public class MainActivity extends Activity {
                 t.getYear(), t.getMonthValue() - 1, t.getDayOfMonth());
         dp.setTitle(title);
         dp.show();
+    }
+
+    // ------------------------------------------------------------ onglets
+
+    private void showTab(int t) {
+        currentTab = t;
+        tabMain.setVisibility(t == 0 ? View.VISIBLE : View.GONE);
+        tabSet.setVisibility(t == 1 ? View.VISIBLE : View.GONE);
+        styleTab(tabMainBtn, t == 0);
+        styleTab(tabSetBtn, t == 1);
+    }
+
+    private void styleTab(Button bt, boolean on) {
+        bt.setBackgroundColor(on ? 0xFF6A1B9A : 0xFFE0E0E0);
+        bt.setTextColor(on ? 0xFFFFFFFF : 0xFF333333);
+        bt.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+    }
+
+    private Button tabButton(String label) {
+        Button bt = new Button(this);
+        bt.setText(label);
+        bt.setTextSize(16);
+        bt.setAllCaps(false);
+        return bt;
+    }
+
+    private LinearLayout column() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(dp(16), dp(12), dp(16), dp(32));
+        return l;
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putInt("tab", currentTab);
     }
 
     // ------------------------------------------------------------ mise à jour
