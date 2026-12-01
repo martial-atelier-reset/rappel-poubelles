@@ -139,7 +139,10 @@ public class MainActivity extends Activity {
 
         permWarn = text(15, true, "⚠️  Il manque des autorisations : touche ici pour les régler.");
         permWarn.setTextColor(0xFFB71C1C);
-        permWarn.setOnClickListener(v -> showTab(1));
+        permWarn.setOnClickListener(v -> {
+            showTab(1);
+            tabSet.post(() -> ((ScrollView) tabSet).smoothScrollTo(0, 0));
+        });
         root.addView(permWarn);
 
         root.addView(binSection("y", "🟡  Poubelle JAUNE (tri)",
@@ -163,6 +166,10 @@ public class MainActivity extends Activity {
         // =====================================================================
         // ONGLET 2 : PARAMÈTRES
         // =====================================================================
+        permBox = new LinearLayout(this);
+        permBox.setOrientation(LinearLayout.VERTICAL);
+        set.addView(permBox);
+
         set.addView(header("⏰  Rappel"));
         timeBtn = new Button(this);
         timeBtn.setOnClickListener(v -> pickTime("r", 19));
@@ -255,10 +262,6 @@ public class MainActivity extends Activity {
         checkUp.setOnClickListener(v -> checkUpdate(true));
         set.addView(checkUp);
         set.addView(text(13, false, "Version installée : " + Updater.installedName(this)));
-
-        permBox = new LinearLayout(this);
-        permBox.setOrientation(LinearLayout.VERTICAL);
-        set.addView(permBox);
 
         setContentView(page);
         showTab(b != null ? b.getInt("tab", 0) : 0);
@@ -390,123 +393,70 @@ public class MainActivity extends Activity {
         refreshPerms();
     }
 
+    /** Liste à cocher des autorisations : ✅ réglé, ❌ à régler (en rouge, avec son bouton). */
     private void refreshPerms() {
         permBox.removeAllViews();
-        boolean header = false;
-
+        List<String> missing = new ArrayList<>();
         NotificationManager nm = getSystemService(NotificationManager.class);
-        if (!nm.areNotificationsEnabled()) {
-            header = addPermHeader(header);
-            addPerm("Les notifications sont bloquées : sans elles, rien ne sonne.",
-                    "Autoriser les notifications",
-                    new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                            .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()));
-        }
-        if (!Scheduler.canExact(this) && Build.VERSION.SDK_INT >= 31) {
-            header = addPermHeader(header);
-            addPerm("Les alarmes à l'heure exacte ne sont pas autorisées.",
-                    "Autoriser les alarmes",
+        PowerManager pm = getSystemService(PowerManager.class);
+
+        TextView title = header("🔐  Autorisations du téléphone");
+        permBox.addView(title);
+
+        permRow(missing, nm.areNotificationsEnabled(), "Notifications",
+                "Sans elles, rien ne sonne.",
+                new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()));
+        if (Build.VERSION.SDK_INT >= 31) {
+            permRow(missing, Scheduler.canExact(this), "Alarmes à l'heure exacte",
+                    "Sinon le rappel peut arriver en retard.",
                     new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, pkgUri()));
         }
-        if (Build.VERSION.SDK_INT >= 34 && !nm.canUseFullScreenIntent()) {
-            header = addPermHeader(header);
-            addPerm("L'écran clignotant ne peut pas s'afficher téléphone verrouillé.",
-                    "Autoriser le plein écran",
+        if (Build.VERSION.SDK_INT >= 34) {
+            permRow(missing, nm.canUseFullScreenIntent(), "Plein écran",
+                    "Pour l'écran clignotant quand le téléphone est verrouillé.",
                     new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, pkgUri()));
         }
-        if (!Settings.canDrawOverlays(this)) {
-            header = addPermHeader(header);
-            addPerm("Pour que l'écran clignotant s'affiche en grand même quand tu utilises le téléphone "
-                            + "(sinon, seulement un bandeau en haut).",
-                    "Autoriser l'affichage par-dessus les autres applis",
-                    new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkgUri()));
+        permRow(missing, Settings.canDrawOverlays(this), "Affichage par-dessus les autres applis",
+                "Pour l'écran clignotant quand tu utilises le téléphone.",
+                new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkgUri()));
+        permRow(missing, pm.isIgnoringBatteryOptimizations(getPackageName()), "Batterie sans restriction",
+                "Sinon le téléphone peut retarder ou bloquer le rappel.",
+                new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkgUri()));
+
+        if (missing.isEmpty()) {
+            permBox.addView(text(15, true, "✅ Tout est réglé."));
+            permWarn.setVisibility(View.GONE);
+        } else {
+            title.setTextColor(0xFFB71C1C);
+            permWarn.setText("⚠️  À régler : " + String.join(", ", missing)
+                    + "\nTouche ici pour y aller.");
+            permWarn.setVisibility(View.VISIBLE);
         }
-        PowerManager pm = getSystemService(PowerManager.class);
-        if (!pm.isIgnoringBatteryOptimizations(getPackageName())) {
-            header = addPermHeader(header);
-            addPerm("L'économie de batterie peut retarder ou bloquer le rappel.",
-                    "Ne pas restreindre la batterie",
-                    new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkgUri()));
-        }
-        if (!header) {
-            permBox.addView(text(14, false, "\n✅ Toutes les autorisations d'Android sont en place."));
-        }
-        permWarn.setVisibility(header ? View.VISIBLE : View.GONE);
         addBrandSettings();
     }
 
-    /** Réglages cachés propres à certaines marques (Honor, Huawei, Xiaomi). */
-    private void addBrandSettings() {
-        String brand = (Build.MANUFACTURER + " " + Build.BRAND).toLowerCase(Locale.ROOT);
-        if (brand.contains("honor") || brand.contains("huawei")) {
-            permBox.addView(header("📱  Réglage spécial " + (brand.contains("honor") ? "Honor" : "Huawei")));
-            permBox.addView(text(15, false,
-                    "Ton téléphone a un réglage en plus pour laisser l'appli ouvrir l'écran clignotant :\n"
-                            + "1. Touche le bouton ci-dessous (page « Lancement d'applications »).\n"
-                            + "2. Sur « Rappel Poubelles », désactive la gestion automatique.\n"
-                            + "3. Active les trois interrupteurs : Lancement auto, Lancement secondaire, "
-                            + "Exécution en arrière-plan, puis OK."));
-            Button b = new Button(this);
-            b.setText("Ouvrir « Lancement d'applications »");
-            b.setOnClickListener(v -> openFirst(
-                    component("com.hihonor.systemmanager",
-                            "com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
-                    component("com.huawei.systemmanager",
-                            "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
-                    component("com.huawei.systemmanager",
-                            "com.huawei.systemmanager.optimize.process.ProtectActivity")));
-            permBox.addView(b);
-            permBox.addView(text(13, false, "Si le bouton ouvre une autre page : Paramètres → Batterie → "
-                    + "Lancement d'applications → Rappel Poubelles."));
-        } else if (brand.contains("xiaomi") || brand.contains("redmi") || brand.contains("poco")) {
-            permBox.addView(header("📱  Réglage spécial Xiaomi"));
-            permBox.addView(text(15, false, "Active « Démarrage automatique » et, dans « Autres autorisations », "
-                    + "« Afficher les fenêtres pop-up lors de l'exécution en arrière-plan »."));
-            Button b = new Button(this);
-            b.setText("Ouvrir les autorisations Xiaomi");
-            b.setOnClickListener(v -> openFirst(
-                    new Intent("miui.intent.action.APP_PERM_EDITOR")
-                            .putExtra("extra_pkgname", getPackageName()),
-                    component("com.miui.securitycenter",
-                            "com.miui.permcenter.autostart.AutoStartManagementActivity")));
-            permBox.addView(b);
+    private void permRow(List<String> missing, boolean ok, String name, String why, Intent intent) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        TextView t = text(15, !ok, (ok ? "✅  " : "❌  ") + name + (ok ? "" : "\n      " + why));
+        t.setTextColor(ok ? 0xFF2E7D32 : 0xFFB71C1C);
+        row.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (!ok) {
+            missing.add(name);
+            Button bt = new Button(this);
+            bt.setText("Régler");
+            bt.setOnClickListener(v -> {
+                try {
+                    startActivity(intent);
+                } catch (Exception e) {
+                    startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri()));
+                }
+            });
+            row.addView(bt);
         }
-    }
-
-    private static Intent component(String pkg, String cls) {
-        return new Intent().setComponent(new android.content.ComponentName(pkg, cls));
-    }
-
-    /** Ouvre la première page qui existe sur ce téléphone, sinon la fiche de l'appli. */
-    private void openFirst(Intent... intents) {
-        for (Intent i : intents) {
-            try {
-                startActivity(i);
-                return;
-            } catch (Exception ignored) {
-            }
-        }
-        startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri()));
-        toast("Page introuvable : je t'ouvre la fiche de l'appli dans les paramètres.");
-    }
-
-    private boolean addPermHeader(boolean already) {
-        if (!already) permBox.addView(header("⚠️  À régler une seule fois"));
-        return true;
-    }
-
-    private void addPerm(String why, String btnText, Intent intent) {
-        permBox.addView(text(15, false, why));
-        Button bt = new Button(this);
-        bt.setText(btnText);
-        bt.setOnClickListener(v -> {
-            try {
-                startActivity(intent);
-            } catch (Exception e) {
-                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri()));
-            }
-        });
-        permBox.addView(bt);
+        permBox.addView(row);
     }
 
     private void testRing() {
