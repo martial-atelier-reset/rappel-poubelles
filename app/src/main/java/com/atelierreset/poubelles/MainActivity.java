@@ -1400,11 +1400,40 @@ public class MainActivity extends Activity {
         return "personnalisée";
     }
 
+    /** Choix de l'heure en chiffres (heures : minutes), sans horloge à aiguilles. */
     private void pickTime(String k, int defHour) {
-        new TimePickerDialog(this, (v, h, m) -> {
-            p.edit().putInt(k + "_hour", h).putInt(k + "_min", m).apply();
-            changed();
-        }, p.getInt(k + "_hour", defHour), p.getInt(k + "_min", 0), true).show();
+        android.widget.NumberPicker hp = new android.widget.NumberPicker(this);
+        hp.setMinValue(0);
+        hp.setMaxValue(23);
+        hp.setValue(p.getInt(k + "_hour", defHour));
+        hp.setFormatter(v -> String.format(Locale.FRANCE, "%02d", v));
+        android.widget.NumberPicker mp = new android.widget.NumberPicker(this);
+        mp.setMinValue(0);
+        mp.setMaxValue(59);
+        mp.setValue(p.getInt(k + "_min", 0));
+        mp.setFormatter(v -> String.format(Locale.FRANCE, "%02d", v));
+
+        TextView sep = text(30, true, " : ");
+        sep.setGravity(android.view.Gravity.CENTER);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setGravity(android.view.Gravity.CENTER);
+        box.setPadding(0, dp(8), 0, dp(8));
+        box.addView(hp);
+        box.addView(sep);
+        box.addView(mp);
+
+        new AlertDialog.Builder(this)
+                .setTitle("r".equals(k) ? "Heure du rappel" : "Ne plus resonner après")
+                .setView(box)
+                .setPositiveButton("OK", (d, w) -> {
+                    hp.clearFocus();
+                    mp.clearFocus();
+                    p.edit().putInt(k + "_hour", hp.getValue()).putInt(k + "_min", mp.getValue()).apply();
+                    changed();
+                })
+                .setNegativeButton("Annuler", null)
+                .show();
     }
 
     // ------------------------------------------------------------ petits outils
