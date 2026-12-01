@@ -459,6 +459,84 @@ public class MainActivity extends Activity {
         permBox.addView(row);
     }
 
+    /** Réglages cachés propres à certaines marques (Honor, Huawei, Xiaomi). */
+    private void addBrandSettings() {
+        String brand = (Build.MANUFACTURER + " " + Build.BRAND).toLowerCase(Locale.ROOT);
+        if (brand.contains("honor") || brand.contains("huawei")) {
+            TextView bh = header("📱  À vérifier aussi sur ton " + (brand.contains("honor") ? "Honor" : "Huawei"));
+            bh.setTextColor(0xFFE65100);
+            permBox.addView(bh);
+            permBox.addView(text(15, false,
+                    "Ton téléphone a un réglage en plus pour laisser l'appli ouvrir l'écran clignotant :\n"
+                            + "1. Touche le bouton ci-dessous (page « Lancement d'applications »).\n"
+                            + "2. Sur « Rappel Poubelles », désactive la gestion automatique.\n"
+                            + "3. Active les trois interrupteurs : Lancement auto, Lancement secondaire, "
+                            + "Exécution en arrière-plan, puis OK."));
+            Button b = new Button(this);
+            b.setText("Ouvrir « Lancement d'applications »");
+            b.setOnClickListener(v -> openFirst(
+                    component("com.hihonor.systemmanager",
+                            "com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
+                    component("com.huawei.systemmanager",
+                            "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
+                    component("com.huawei.systemmanager",
+                            "com.huawei.systemmanager.optimize.process.ProtectActivity")));
+            permBox.addView(b);
+            permBox.addView(text(13, false, "Si le bouton ouvre une autre page : Paramètres → Batterie → "
+                    + "Lancement d'applications → Rappel Poubelles."));
+        } else if (brand.contains("xiaomi") || brand.contains("redmi") || brand.contains("poco")) {
+            TextView bh = header("📱  À vérifier aussi sur ton Xiaomi");
+            bh.setTextColor(0xFFE65100);
+            permBox.addView(bh);
+            permBox.addView(text(15, false, "Active « Démarrage automatique » et, dans « Autres autorisations », "
+                    + "« Afficher les fenêtres pop-up lors de l'exécution en arrière-plan »."));
+            Button b = new Button(this);
+            b.setText("Ouvrir les autorisations Xiaomi");
+            b.setOnClickListener(v -> openFirst(
+                    new Intent("miui.intent.action.APP_PERM_EDITOR")
+                            .putExtra("extra_pkgname", getPackageName()),
+                    component("com.miui.securitycenter",
+                            "com.miui.permcenter.autostart.AutoStartManagementActivity")));
+            permBox.addView(b);
+        }
+    }
+
+    private static Intent component(String pkg, String cls) {
+        return new Intent().setComponent(new android.content.ComponentName(pkg, cls));
+    }
+
+    /** Ouvre la première page qui existe sur ce téléphone, sinon la fiche de l'appli. */
+    private void openFirst(Intent... intents) {
+        for (Intent i : intents) {
+            try {
+                startActivity(i);
+                return;
+            } catch (Exception ignored) {
+            }
+        }
+        startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri()));
+        toast("Page introuvable : je t'ouvre la fiche de l'appli dans les paramètres.");
+    }
+
+    private boolean addPermHeader(boolean already) {
+        if (!already) permBox.addView(header("⚠️  À régler une seule fois"));
+        return true;
+    }
+
+    private void addPerm(String why, String btnText, Intent intent) {
+        permBox.addView(text(15, false, why));
+        Button bt = new Button(this);
+        bt.setText(btnText);
+        bt.setOnClickListener(v -> {
+            try {
+                startActivity(intent);
+            } catch (Exception e) {
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri()));
+            }
+        });
+        permBox.addView(bt);
+    }
+
     private void testRing() {
         int m = 0;
         if (p.getBoolean("y_on", false)) m |= Scheduler.YELLOW;
