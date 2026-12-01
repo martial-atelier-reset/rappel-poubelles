@@ -57,6 +57,10 @@ public final class Scheduler {
         return c;
     }
 
+    public static int isoWeek(LocalDate d) {
+        return d.get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR);
+    }
+
     public static int isoWeek(long t) {
         Calendar c = cal();
         c.setTimeInMillis(t);

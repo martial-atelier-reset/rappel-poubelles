@@ -96,6 +96,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         p = Scheduler.prefs(this);
+        migrateParity();
         setTitle("🗑️ Rappel Poubelles");
 
         // ---------- barre des deux onglets
@@ -334,45 +335,59 @@ public class MainActivity extends Activity {
         inner.addView(day);
 
         inner.addView(text(15, false, "Quelles semaines ?"));
-        Spinner par = spinner(new String[]{"Toutes les semaines", "Semaines PAIRES",
-                "Semaines IMPAIRES", "Une semaine sur deux, à partir d'une date"});
-        par.setSelection(p.getInt(k + "_par", 0));
+        // Paires / impaires : l'appli en déduit une date de départ, puis compte toujours 14 jours
+        // (la semaine 53 ne décale donc rien ; l'affichage suit la parité du prochain passage).
+        Spinner par = spinner(new String[]{"Toutes les semaines", "Semaines PAIRES", "Semaines IMPAIRES"});
+        par.setSelection(parityIndex(k));
         Button refBtn = new Button(this);
         refBtn.setOnClickListener(v -> pickDate("Un jour de passage du camion", epoch -> {
-            p.edit().putLong(k + "_ref", epoch).apply();
+            p.edit().putInt(k + "_par", Scheduler.PAR_EVERY_2_FROM_DATE).putLong(k + "_ref", epoch).apply();
             changed();
+            recreate();
         }));
         refBtns.put(k, refBtn);
-        // Décaler d'une semaine : pour une tournée voisine décalée (ex. centre-bourg), sans quitter ce mode.
-        Button shift = new Button(this);
-        shift.setText("⇄  Décaler d'une semaine");
-        shift.setOnClickListener(v -> {
-            long ref = p.getLong(k + "_ref", -1);
-            if (ref < 0) {
-                toast("Choisis d'abord un jour de passage.");
-                return;
-            }
-            p.edit().putLong(k + "_ref", ref + 7).apply();
-            changed();
-            long nx = Scheduler.nextCollection(p, "y".equals(k) ? Scheduler.YELLOW : Scheduler.BLACK);
-            if (nx >= 0) toast("Décalé d'une semaine : prochain passage le " + Scheduler.fmtDay(nx));
-        });
-        LinearLayout refBox = new LinearLayout(this);
-        refBox.setOrientation(LinearLayout.VERTICAL);
-        refBox.addView(refBtn);
-        refBox.addView(shift);
         par.setOnItemSelectedListener(listener(pos -> {
-            refBox.setVisibility(pos == Scheduler.PAR_EVERY_2_FROM_DATE ? View.VISIBLE : View.GONE);
-            if (pos != p.getInt(k + "_par", 0)) {
-                p.edit().putInt(k + "_par", pos).apply();
-                changed();
-            }
+            if (pos == parityIndex(k)) return;
+            setParity(k, pos);
+            refBtn.setVisibility(pos == 0 ? View.GONE : View.VISIBLE);
+            changed();
         }));
         inner.addView(par);
-        refBox.setVisibility(p.getInt(k + "_par", 0) == Scheduler.PAR_EVERY_2_FROM_DATE
-                ? View.VISIBLE : View.GONE);
-        inner.addView(refBox);
+        refBtn.setVisibility(parityIndex(k) == 0 ? View.GONE : View.VISIBLE);
+        inner.addView(refBtn);
         return box;
+    }
+
+    /** 0 = toutes les semaines, 1 = paires, 2 = impaires (parité de la semaine du prochain passage). */
+    private int parityIndex(String k) {
+        int par = p.getInt(k + "_par", 0);
+        if (par == 0) return 0;
+        if (par == 1 || par == 2) return par;
+        long nx = Scheduler.nextCollection(p, "y".equals(k) ? Scheduler.YELLOW : Scheduler.BLACK);
+        long base = nx >= 0 ? nx : p.getLong(k + "_ref", LocalDate.now().toEpochDay());
+        return Scheduler.isoWeek(LocalDate.ofEpochDay(base)) % 2 == 0 ? 1 : 2;
+    }
+
+    /** Choix paires/impaires : date de départ = le jour de collecte de cette semaine ou de la suivante
+     *  qui a la bonne parité ; ensuite l'appli compte tous les 14 jours. */
+    private void setParity(String k, int pos) {
+        if (pos == 0) {
+            p.edit().putInt(k + "_par", 0).apply();
+            return;
+        }
+        LocalDate today = LocalDate.now();
+        LocalDate d = today.minusDays(today.getDayOfWeek().getValue() - 1).plusDays(p.getInt(k + "_day", 0));
+        boolean wantEven = pos == 1;
+        if ((Scheduler.isoWeek(d) % 2 == 0) != wantEven) d = d.plusDays(7);
+        p.edit().putInt(k + "_par", Scheduler.PAR_EVERY_2_FROM_DATE).putLong(k + "_ref", d.toEpochDay()).apply();
+    }
+
+    /** Anciens réglages « paires/impaires » : convertis une fois en comptage tous les 14 jours. */
+    private void migrateParity() {
+        for (String k : new String[]{"y", "b"}) {
+            int par = p.getInt(k + "_par", 0);
+            if (par == 1 || par == 2) setParity(k, par);
+        }
     }
 
     private void changed() {
